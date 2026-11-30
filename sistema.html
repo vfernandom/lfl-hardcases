@@ -794,7 +794,7 @@ document.addEventListener('change', e => {
   if (t.dataset.mat) { const [i,j] = t.dataset.mat.split('.').map(Number); const m = matById(t.value); if (m) { Object.assign(S.draft.items[i].lineas[j], {materialId:m.id, nombre:m.nombre, unidad:m.unidad, precio:+m.precio||0}); render(); } }
 });
 function addMedida(){ S.draft.items.push(itemMedida('', '', '', 1, '')); render(); }
-function recalcGeo(i){ const it = S.draft.items[i]; const {l,a,h} = it.dims||{}; if (!(l&&a&&h)) { toast('Completá largo, ancho y alto.'); return; } it.dims.u = 'mm'; it.espec = it.espec || {}; const g = geoCase(l, a, h, it.espec.peso, it.espec.puertas); it.lineas = g.lineas; it.horas = g.horas; it.medidas = `${l} × ${a} × ${h} mm`; it.geo = true; if (!it.lineas.length) toast('No hay materiales con rol asignado en Configuración → Materiales.'); else toast(`Exterior aprox. ${Math.round(g.ext.L)} × ${Math.round(g.ext.A)} × ${Math.round(g.ext.H)} mm · ${fmtN(g.horas, 2)} h/u`); $('#view').dataset.sig = ''; render(); }
+function recalcGeo(i){ const it = S.draft.items[i]; const {l,a,h} = it.dims||{}; if (!(l&&a&&h)) { toast('Completá largo, ancho y alto.'); return; } it.dims.u = 'mm'; it.espec = it.espec || {}; const g = geoCase(l, a, h, it.espec.peso, it.espec.puertas, colorCase(it.espec.color)); it.lineas = g.lineas; it.horas = g.horas; it.medidas = `${l} × ${a} × ${h} mm`; it.geo = true; if (!it.lineas.length) toast('No hay materiales con rol asignado en Configuración → Materiales.'); else toast(`Exterior aprox. ${Math.round(g.ext.L)} × ${Math.round(g.ext.A)} × ${Math.round(g.ext.H)} mm · ${fmtN(g.horas, 2)} h/u`); $('#view').dataset.sig = ''; render(); }
 function rmItem(i){ S.draft.items.splice(i,1); render(); }
 function addLinea(i){ S.draft.items[i].lineas.push({materialId:'', nombre:'', unidad:'', precio:0, cant:1}); render(); }
 function rmLinea(i,j){ S.draft.items[i].lineas.splice(j,1); render(); }
@@ -2854,7 +2854,17 @@ function chequeoCierre(col, nuevo, viejo){
 }
 
 /* ---------- geometría de cases a medida (mm) con reglas editables ---------- */
-function geoCase(l, a, h, peso, puertas){
+// Rol efectivo para estimar: si el material quedó como "Otro" (o sin rol), se deduce del nombre (ej. "Formica PVC Negro" → revestimiento).
+const rolEst = m => (m.rol && m.rol !== 'otro') ? m.rol : rolDeTexto(m.nombre);
+// Si hay varios materiales del mismo rol en distintos colores (ej. fórmica negra / blanca), entra solo el del color del case.
+function filtrarColor(mats, color){
+  if (!color || mats.length < 2) return mats;
+  const col = normTxt(color), conColor = mats.filter(m => normTxt(m.nombre).includes(col));
+  if (!conColor.length) return mats;
+  const otrosColores = Object.keys(COLORES_CASE).map(normTxt).filter(c => c !== col);
+  return mats.filter(m => conColor.includes(m) || !otrosColores.some(c => normTxt(m.nombre).includes(c)));
+}
+function geoCase(l, a, h, peso, puertas, color){
   const R = reglas(); l=+l||0; a=+a||0; h=+h||0; const pared = 2 * ((+R.espesorPanel||0) + (+R.espesorEspuma||0));
   const L = l + pared, A = a + pared, H = h + pared;
   const areaExt = 2*(L*A + L*H + A*H)/1e6, areaInt = 2*(l*a + l*h + a*h)/1e6, merma = 1 + (+R.mermaCorte||0)/100;
@@ -2865,7 +2875,7 @@ function geoCase(l, a, h, peso, puertas){
   // Recorre los roles en el orden de GRUPOS_EST; si hay varios materiales con el mismo rol (y marcados para estimar), entran todos.
   ORDEN_ROL.forEach(rol => { const cant = q[rol]; if (!(cant > 0)) return;
     const tipo = ['placa','revestimiento','forro','espuma'].includes(rol) ? 'area' : ['perfil','perfilcierre'].includes(rol) ? 'largo' : '';
-    S.materiales.filter(m => m.rol === rol && m.estimar !== false).sort((a,b) => String(a.nombre).localeCompare(String(b.nombre)))
+    filtrarColor(S.materiales.filter(m => rolEst(m) === rol && m.estimar !== false), color).sort((a,b) => String(a.nombre).localeCompare(String(b.nombre)))
       .forEach(m => lineas.push({materialId:m.id, nombre:m.nombre, unidad:m.unidad, precio:+m.precio||0, rol, cant:Math.round(cantFormato(m, cant, tipo)*100)/100})); });
   return {lineas, horas: Math.round(((+R.horasBase||0) + (+R.horasPorM2||0) * areaExt) * 4) / 4, ext:{L, A, H}, areaExt};
 }
