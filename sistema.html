@@ -478,7 +478,7 @@ async function nextNumero(){
 const ROUTES = [
   {k:'tablero', n:'Tablero', ic:'dash', g:'Ventas'}, {k:'presupuestos', n:'Presupuestos', nm:'Presup.', ic:'list', g:'Ventas'}, {k:'nuevo', n:'Nuevo presupuesto', nm:'Nuevo', ic:'plus', g:'Ventas'}, {k:'clientes', n:'Clientes', ic:'users', g:'Ventas'}, {k:'whatsapp', n:'WhatsApp', ic:'chat', g:'Ventas'},
   {k:'ot', n:'Órdenes de trabajo', nm:'Taller', ic:'tool', g:'Producción'}, {k:'stock', n:'Stock y compras', nm:'Stock', ic:'stock', g:'Producción'},
-  {k:'caja', n:'Caja', ic:'cash', g:'Finanzas'}, {k:'contabilidad', n:'Contabilidad', nm:'Contab.', ic:'book', g:'Finanzas'},
+  {k:'cumplimiento', n:'Cumplimiento del mes', nm:'Cumplim.', ic:'dash', g:'Finanzas'}, {k:'caja', n:'Caja', ic:'cash', g:'Finanzas'}, {k:'contabilidad', n:'Contabilidad', nm:'Contab.', ic:'book', g:'Finanzas'},
   {k:'catalogo', n:'Configuración', nm:'Config.', ic:'gear', g:'Ajustes'}, {k:'asistente', n:'Asistente WhatsApp (demo)', nm:'Asistente', ic:'chat', g:'Ajustes'}, {k:'menu', n:'Más', ic:'dots'},
 ];
 function go(r){ if (location.hash !== '#'+r) location.hash = r; else { S.route = r; render(); } }
@@ -505,6 +505,7 @@ function doRender(){
   else if (S.route === 'presupuestos') v.innerHTML = viewLista();
   else if (S.route === 'clientes') v.innerHTML = viewClientes();
   else if (S.route === 'caja') v.innerHTML = viewCaja();
+  else if (S.route === 'cumplimiento') v.innerHTML = viewCumplimiento();
   else if (S.route === 'contabilidad') v.innerHTML = viewContabilidad();
   else if (S.route === 'menu') v.innerHTML = viewMenu();
   else if (S.route === 'nuevo') { if (!S.draft) newDraft(); v.innerHTML = viewEditor(); v.dataset.sig = draftSig(); renderSummary(); }
@@ -1074,7 +1075,7 @@ async function saveParams(){
   d.establecimiento = $('#pp-establecimiento').value.trim(); d.puntoExpedicion = $('#pp-puntoExpedicion').value.trim(); d.ivaDefecto = +$('#pp-ivaDefecto').value;
   if ((d.establecimiento && !/^\d{1,3}$/.test(d.establecimiento)) || (d.puntoExpedicion && !/^\d{1,3}$/.test(d.puntoExpedicion))) { toast('Establecimiento y punto de expedición: solo números, hasta 3 dígitos'); return; }
   d.motivosPerdida = $('#pp-motivos').value.split('\n').map(s => s.trim()).filter(Boolean);
-  d.ejemplo = false; d.actualizado = now(); d.actualizadoPor = S.me;
+  d.ejemplo = false; d.actualizado = now(); d.actualizadoPor = S.me; if (P().equilibrio) d.equilibrio = P().equilibrio; // conserva los ajustes de Cumplimiento del mes
   if (+d.margenObjetivo >= 95 || +d.margenMinimo >= 95) { toast('El margen debe ser menor a 95%'); return; }
   await put('config', 'params', d); toast('Parámetros guardados');
 }
@@ -2586,6 +2587,147 @@ async function editarCta(cod){
 }
 
 /* ===== menú "Más" para celular ===== */
+/* ============ CUMPLIMIENTO DEL MES · cobrado vs revenue requerido (punto de equilibrio) ============
+   Requerido = gastos fijos (promedio de las cuentas 6.x de los 3 meses anteriores) ÷ margen de contribución
+   (ventas 4.1.01 − costos 5.x de esos mismos meses). Vendido = cobros a clientes del mes (caja), sin IVA.
+   Ritmo diario sobre días hábiles de lunes a sábado (no descuenta feriados). Los socios pueden fijar
+   a mano los gastos fijos y/o el margen en params.equilibrio. */
+const mesMas = (ym, n) => { const [y,m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0,7); };
+function diasHabiles(ym, hasta){ // lunes a sábado; hasta = 'AAAA-MM-DD' inclusive (opcional)
+  const [y,m] = ym.split('-').map(Number); const n = new Date(Date.UTC(y, m, 0)).getUTCDate(); const L = [];
+  for (let d = 1; d <= n; d++) { const f = `${ym}-${String(d).padStart(2,'0')}`; if (hasta && f > hasta) break; if (new Date(Date.UTC(y, m - 1, d)).getUTCDay() !== 0) L.push(f); }
+  return L;
+}
+const ivaFactorCobros = () => 1 + (+(P().ivaDefecto ?? 10) || 0) / 100;
+function cobradoMes(ym, hasta){
+  const L = (S.movimientos || []).filter(m => !m.anulado && m.tipo === 'ingreso' && m.categoria === 'cobro' && mesDe(m.fecha) === ym && (!hasta || m.fecha <= hasta));
+  const bruto = L.reduce((s,m) => s + (+m.monto || 0), 0);
+  return {L, bruto, neto: bruto / ivaFactorCobros()};
+}
+function equilibrioMes(A, ym){
+  const primer = A.length ? mesDe(A[0].fecha) : null;
+  const meses = [3,2,1].map(i => mesMas(ym, -i)).filter(m => primer && m >= primer);
+  let fijos = 0, ventas = 0, costo = 0; const det = {};
+  meses.forEach(m => Object.entries(saldos(A, m + '-01', finMes(m))).forEach(([c, v]) => {
+    if (c.startsWith('6')) { fijos += v; det[c] = (det[c] || 0) + v; }
+    else if (c === CTA.ventas) ventas += -v; else if (claseCta(c) === 'costo') costo += v; }));
+  const n = meses.length;
+  const auto = {fijos: n ? fijos / n : null, margen: ventas > 0 ? (ventas - costo) / ventas : null, ventas, costo, meses,
+    det: Object.entries(det).map(([c, v]) => ({c, v: v / n})).filter(x => Math.round(x.v)).sort((a,b) => a.c.localeCompare(b.c, undefined, {numeric:true}))};
+  const ov = P().equilibrio || {};
+  const fijosU = +ov.fijos > 0 ? +ov.fijos : auto.fijos;
+  const margenU = +ov.margen > 0 ? +ov.margen / 100 : auto.margen;
+  return {auto, fijos:fijosU, margen:margenU, manualF: +ov.fijos > 0, manualM: +ov.margen > 0,
+    requerido: fijosU > 0 && margenU > 0 ? fijosU / margenU : null};
+}
+function viewCumplimiento(){
+  S.eq = S.eq || {mes: mesDe(hoyISO()), edit:false};
+  return `<div class="top"><div><h1>Cumplimiento del mes</h1><p>Cobrado a clientes contra el revenue requerido para cubrir la operación (punto de equilibrio). Importes sin IVA.</p></div>
+    <div class="row">${selMesEq()}</div></div>${loadingOr(cuerpoCumplimiento())}`;
+}
+function selMesEq(){
+  const hoy = mesDe(hoyISO()); const ms = Array.from({length:12}, (_, i) => mesMas(hoy, -i));
+  return `<select class="in" style="width:auto" onchange="S.eq.mes=this.value;render()">${ms.map(m => `<option value="${m}" ${S.eq.mes===m?'selected':''}>${nombreMes(m)}</option>`).join('')}</select>`;
+}
+function cuerpoCumplimiento(){
+  const A = libroDiario(); const ym = S.eq.mes; const hoy = hoyISO(); const esActual = ym === mesDe(hoy);
+  const E = equilibrioMes(A, ym); const C = cobradoMes(ym);
+  const hab = diasHabiles(ym); const trans = esActual ? diasHabiles(ym, hoy).length : (ym < mesDe(hoy) ? hab.length : 0);
+  const rest = hab.length - trans; const req = E.requerido; const vend = C.neto;
+  const kpi = (l, v, s, col = '') => `<div class="card kpi"><div class="l">${l}</div><div class="v num" style="font-size:28px;${col ? 'color:' + col : ''}">${v}</div><div class="s">${s}</div></div>`;
+  let aviso = '';
+  if (!req) aviso = `<div class="note warn" style="margin-bottom:14px">${IC.warn}<div>${!(E.fijos > 0) ? 'No hay gastos operativos (cuentas 6.x) registrados en los 3 meses anteriores.' : 'No se puede calcular el margen de contribución: no hay ventas facturadas en los 3 meses anteriores o el margen es negativo.'} ${S.canAdmin ? 'Cargá los valores a mano en <b>Ajustar parámetros</b>, abajo.' : 'Un socio puede cargarlos a mano en este módulo.'}</div></div>`;
+  const avance = req ? vend / req : NaN;
+  const ritmo = trans ? vend / trans : 0; const proy = esActual ? ritmo * hab.length : vend; const proyPct = req ? proy / req : NaN;
+  const falta = req ? Math.max(0, req - vend) : null; const necesario = req && rest ? falta / rest : null;
+  const esperado = hab.length ? trans / hab.length : 0;
+  const colProy = !isFinite(proyPct) ? '' : proyPct >= 1 ? 'var(--ok)' : proyPct >= .9 ? 'var(--warn)' : 'var(--bad)';
+  const colAv = !isFinite(avance) ? 'var(--line2)' : avance >= esperado ? 'var(--ok)' : avance >= esperado * .9 ? 'var(--warn)' : 'var(--bad)';
+  const kpis = `<div class="kpis">
+    ${kpi('Cobrado ' + nombreMes(ym), gsM(vend), `${C.L.length} cobro${C.L.length === 1 ? '' : 's'} · ${gsM(C.bruto)} con IVA`)}
+    ${kpi('Revenue requerido', req ? gsM(req) : '—', req ? 'Punto de equilibrio del mes' : 'Faltan datos')}
+    ${kpi(esActual ? 'Falta para cubrir' : (req && vend >= req ? 'Superávit' : 'Faltó para cubrir'), req ? gsM(esActual || vend < req ? falta : vend - req) : '—', req ? pct(avance, 0) + ' del requerido' : '—', req ? (vend >= req ? 'var(--ok)' : 'var(--bad)') : '')}
+    ${kpi(esActual ? 'Proyección al cierre' : 'Cumplimiento final', isFinite(proyPct) ? pct(proyPct, 0) : '—', esActual ? (isFinite(proyPct) ? gsM(proy) + ' al ritmo actual' : '—') : 'Cobrado ÷ requerido', colProy)}
+  </div>`;
+  const barra = `<div class="card" style="padding:16px 18px;margin-bottom:16px">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Avance contra el requerido</b><b class="num">${isFinite(avance) ? pct(avance, 0) : '—'}</b></div>
+    <div style="position:relative;height:14px;background:#eeece8;border-radius:7px">
+      <div style="position:absolute;left:0;top:0;height:14px;width:${isFinite(avance) ? Math.min(100, avance * 100) : 0}%;background:${colAv};border-radius:7px"></div>
+      ${esActual ? `<div title="Ritmo esperado hoy" style="position:absolute;left:${esperado * 100}%;top:-4px;height:22px;border-left:2px dashed var(--ink2)"></div>` : ''}
+    </div>
+    <div class="row small muted" style="justify-content:space-between;margin-top:6px"><span>0</span>${esActual ? `<span>Esperado a hoy: ${pct(esperado, 0)}</span>` : ''}<span>100% = equilibrio</span></div>
+    <div class="row small" style="gap:22px;margin-top:12px">
+      <span><span class="muted">Días hábiles (lun-sáb):</span> ${trans} de ${hab.length}${esActual ? ` · restan ${rest}` : ''}</span>
+      <span><span class="muted">Ritmo actual:</span> ${gsM(ritmo)} / día</span>
+      ${esActual && necesario !== null ? `<span><span class="muted">Ritmo necesario:</span> <b style="color:${necesario > ritmo ? 'var(--bad)' : 'var(--ok)'}">${gsM(necesario)} / día</b></span>` : ''}
+    </div></div>`;
+  return aviso + kpis + barra + `<div class="dash" style="margin-bottom:16px">${graficoAcumulado(ym, hab, trans, req, esActual)}${graficoHistorico(A, ym)}</div>` + desgloseEquilibrio(E);
+}
+function graficoAcumulado(ym, hab, trans, req, esActual){
+  const W = 420, H = 190, x0 = 54, x1 = 410, y0 = 160, yT = 12; const n = hab.length;
+  const acum = hab.map(f => cobradoMes(ym, f).neto);
+  const proy = esActual && trans ? acum[trans - 1] / trans * n : 0;
+  const max = Math.max(req || 0, acum[n - 1] || 0, 1) * 1.15; // la proyección se recorta arriba para no aplastar el gráfico
+  const X = i => x0 + (x1 - x0) * i / n, Y = v => y0 - (y0 - yT) * v / max;
+  const hasta = esActual ? trans : n;
+  const pts = [[X(0), Y(0)], ...acum.slice(0, hasta).map((v, i) => [X(i + 1), Y(v)])].map(p => p.map(c => c.toFixed(1)).join(',')).join(' ');
+  const tick = v => `<line x1="${x0}" x2="${x1}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#eeece8"/><text x="${x0 - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#73716c">${gsM(v).replace('₲ ', '')}</text>`;
+  const ult = hasta ? [X(hasta), Y(acum[hasta - 1])] : [X(0), Y(0)];
+  return `<div class="card" style="padding:16px 18px"><b>Cobrado acumulado vs línea de equilibrio</b>
+    <svg viewBox="0 0 ${W} ${H + 16}" width="100%" style="display:block;margin-top:8px">
+      ${req ? tick(req) : tick(max / 2)}
+      <line x1="${x0}" x2="${x1}" y1="${y0}" y2="${y0}" stroke="#d3d0c9"/>
+      ${req ? `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(n)}" y2="${Y(req).toFixed(1)}" stroke="#73716c" stroke-width="1.5" stroke-dasharray="6 4"/>` : ''}
+      <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+      ${esActual && trans && trans < n ? `<line x1="${ult[0].toFixed(1)}" y1="${ult[1].toFixed(1)}" x2="${(proy > max ? ult[0] + (X(n) - ult[0]) * (max - acum[trans - 1]) / (proy - acum[trans - 1]) : X(n)).toFixed(1)}" y2="${Y(Math.min(proy, max)).toFixed(1)}" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="2 4"/>
+        <circle cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="4" fill="var(--accent)"/>
+        <line x1="${ult[0].toFixed(1)}" x2="${ult[0].toFixed(1)}" y1="${yT}" y2="${y0}" stroke="#d3d0c9"/><text x="${ult[0].toFixed(1)}" y="${y0 + 14}" text-anchor="middle" font-size="11" fill="#3d3f43">hoy</text>` : ''}
+      <text x="${x0}" y="${y0 + 14}" font-size="11" fill="#73716c">día 1</text><text x="${x1}" y="${y0 + 14}" text-anchor="end" font-size="11" fill="#73716c">día hábil ${n}</text>
+    </svg>
+    <div class="row small muted" style="gap:16px"><span><span style="display:inline-block;width:16px;border-top:2.5px solid var(--accent);vertical-align:middle"></span> Cobrado</span><span><span style="display:inline-block;width:16px;border-top:1.5px dashed #73716c;vertical-align:middle"></span> Requerido</span>${esActual ? `<span><span style="display:inline-block;width:16px;border-top:1.5px dotted var(--accent);vertical-align:middle"></span> Proyección</span>` : ''}</div></div>`;
+}
+function graficoHistorico(A, ym){
+  const hoy = hoyISO(); const ms = [5,4,3,2,1,0].map(i => mesMas(ym, -i));
+  const D = ms.map(m => { const c = cobradoMes(m).neto; const r = equilibrioMes(A, m).requerido; const act = m === mesDe(hoy);
+    const tr = act ? diasHabiles(m, hoy).length : 0; const proy = act && tr ? c / tr * diasHabiles(m).length : c; return {m, c, r, act, proy}; });
+  const max = Math.max(1, ...D.map(d => Math.max(d.c, d.r || 0, d.proy))) * 1.08;
+  const W = 300, y0 = 150, yT = 10, bw = 30, gap = (W - 20 - bw * 6) / 5; const X = i => 10 + i * (bw + gap); const Y = v => y0 - (y0 - yT) * v / max;
+  const bars = D.map((d, i) => { const col = !d.r ? '#b9b5ad' : d.c >= d.r ? 'var(--ok)' : d.act ? 'var(--warn)' : 'var(--bad)';
+    return `${d.act && d.proy > d.c ? `<rect x="${X(i)}" y="${Y(d.proy).toFixed(1)}" width="${bw}" height="${(y0 - Y(d.proy)).toFixed(1)}" rx="3" fill="none" stroke="var(--warn)" stroke-dasharray="3 3"/>` : ''}
+      <rect x="${X(i)}" y="${Y(d.c).toFixed(1)}" width="${bw}" height="${(y0 - Y(d.c)).toFixed(1)}" rx="3" fill="${col}"><title>${nombreMes(d.m)}: cobrado ${gsM(d.c)}${d.r ? ' · requerido ' + gsM(d.r) : ''}</title></rect>
+      ${d.r ? `<line x1="${X(i) - 4}" x2="${X(i) + bw + 4}" y1="${Y(d.r).toFixed(1)}" y2="${Y(d.r).toFixed(1)}" stroke="var(--ink)" stroke-width="2"/>` : ''}
+      <text x="${X(i) + bw / 2}" y="${y0 + 14}" text-anchor="middle" font-size="11" fill="#73716c">${nombreMes(d.m).split(' ')[0]}</text>`; }).join('');
+  return `<div class="card" style="padding:16px 18px"><b>Últimos 6 meses</b>
+    <svg viewBox="0 0 ${W} ${y0 + 20}" width="100%" style="display:block;margin-top:8px"><line x1="0" x2="${W}" y1="${y0}" y2="${y0}" stroke="#d3d0c9"/>${bars}</svg>
+    <div class="small muted">Barra: cobrado · Raya negra: requerido · Verde cubrió, rojo no cubrió, ámbar en curso · Punteado: proyección al ritmo actual</div></div>`;
+}
+function desgloseEquilibrio(E){
+  const a = E.auto; const ov = P().equilibrio || {};
+  const meses = a.meses.length ? a.meses.map(nombreMes).join(', ') : 'sin meses con datos';
+  const det = a.det.length ? a.det.map(x => `<tr><td class="small">${x.c} ${esc(nombreCta(x.c))}</td><td class="r num small">${gs(x.v)}</td></tr>`).join('') : `<tr><td colspan="2" class="small muted">Sin gastos 6.x registrados en esos meses.</td></tr>`;
+  const edit = S.canAdmin ? (S.eq.edit ? `<div class="card" style="padding:14px 16px;margin-top:12px;background:#faf9f7">
+      <div class="small muted" style="margin-bottom:10px">Dejá un campo vacío para usar el cálculo automático. Aplica a todos los meses.</div>
+      <div class="row"><label class="f" style="flex:1;min-width:180px">Gastos fijos mensuales (₲)<input class="in num" id="eqFijos" inputmode="numeric" value="${+ov.fijos > 0 ? ov.fijos : ''}" placeholder="${a.fijos ? Math.round(a.fijos) : ''}"></label>
+      <label class="f" style="flex:1;min-width:180px">Margen de contribución (%)<input class="in num" id="eqMargen" inputmode="decimal" value="${+ov.margen > 0 ? ov.margen : ''}" placeholder="${a.margen ? fmtN(a.margen * 100, 1) : ''}"></label></div>
+      <div class="row" style="margin-top:10px"><button class="btn" onclick="guardarEquilibrio()">Guardar</button><button class="btn ghost" onclick="S.eq.edit=false;render()">Cancelar</button></div></div>`
+    : `<button class="btn sm" style="margin-top:12px" onclick="S.eq.edit=true;render()">Ajustar parámetros</button>`) : '';
+  const tag = m => m ? ` <span class="tag" style="background:var(--warn-soft);color:var(--warn)">manual</span>` : '';
+  return `<div class="card" style="padding:16px 18px"><b>Cómo se calcula el requerido</b>
+    <p class="small muted" style="margin:4px 0 10px">Gastos de las cuentas 6.x, promedio mensual de ${a.meses.length || 0} mes${a.meses.length === 1 ? '' : 'es'} (${meses}). Margen de contribución = (ventas 4.1.01 − costos 5.x) ÷ ventas de esos mismos meses.</p>
+    <table class="t"><tbody>${det}
+      <tr><td><b>Gastos fijos mensuales</b>${tag(E.manualF)}</td><td class="r num" style="white-space:nowrap"><b>${E.fijos > 0 ? gs(E.fijos) : '—'}</b></td></tr>
+      <tr><td>÷ Margen de contribución${tag(E.manualM)}${!E.manualM && a.ventas ? `<div class="small muted">Ventas ${gsM(a.ventas)} − costos ${gsM(a.costo)}</div>` : ''}</td><td class="r num">${E.margen > 0 ? pct(E.margen) : '—'}</td></tr>
+      <tr><td><b>Revenue requerido (equilibrio)</b></td><td class="r num" style="white-space:nowrap"><b>${E.requerido ? gs(E.requerido) : '—'}</b></td></tr>
+    </tbody></table>
+    <p class="small muted" style="margin-top:10px">El cobrado se pasa a sin IVA con el IVA general de Configuración (${fmtN(+(P().ivaDefecto ?? 10))}%). Incluye anticipos. No descuenta feriados.</p>${edit}</div>`;
+}
+async function guardarEquilibrio(){
+  const fijos = pf(String($('#eqFijos').value).replace(/\./g, '')); const margen = pf($('#eqMargen').value);
+  if (margen && (margen <= 0 || margen >= 100)) { toast('El margen debe estar entre 0 y 100%'); return; }
+  const d = {...P(), equilibrio: {fijos: fijos > 0 ? Math.round(fijos) : null, margen: margen > 0 ? margen : null, actualizado: now(), actualizadoPor: S.me}};
+  await put('config', 'params', d); S.eq.edit = false; render(); toast('Parámetros de equilibrio guardados');
+}
+
 function viewMenu(){
   return `<div class="top"><div><h1>Menú</h1></div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">${ROUTES.filter(r => r.k !== 'menu').map((r, i, L) => `${!i || L[i-1].g !== r.g ? `<div class="small muted" style="grid-column:1/-1;text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin-top:${i ? 8 : 0}px">${r.g}</div>` : ''}<a href="#${r.k}" class="card pad" style="text-decoration:none;color:var(--ink);display:flex;flex-direction:column;gap:8px;align-items:flex-start"><span style="width:26px;height:26px;color:var(--accent)">${IC[r.ic]}</span><b>${r.n}</b></a>`).join('')}</div>`;
 }
