@@ -47,6 +47,16 @@ a{color:var(--accent)}
 .side-foot{margin-top:auto;font-size:12px;color:#8f8a82;padding:10px 8px;border-top:1px solid #2a2d31}
 .side-foot b{color:#cbc6bd;font-weight:600}
 .main{min-width:0;padding:28px 34px 60px}
+.maincol{min-width:0;display:flex;flex-direction:column}
+.gsbar{position:sticky;top:0;z-index:35;background:var(--bg);padding:14px 34px 10px;border-bottom:1px solid var(--line)}
+.gs-in{max-width:640px}.gs-in .in{background:#fff}.gs-k{position:absolute;right:10px;font:600 12px/1 var(--fb, inherit);color:var(--muted);border:1px solid var(--line2);border-radius:4px;padding:3px 6px;background:#faf9f7}
+.gs-res{position:absolute;left:34px;top:58px;width:min(640px,calc(100% - 68px));max-height:70vh;overflow:auto;padding:6px;z-index:36}
+.gs-g{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:10px 10px 4px}.gs-g span{font-weight:500;text-transform:none;letter-spacing:0}
+.gs-it{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;text-align:left;border:0;background:transparent;border-radius:7px;padding:8px 10px;cursor:pointer}
+.gs-it b{font-weight:600;font-size:14px}.gs-it span{font-size:12.5px;color:var(--muted)}.gs-it:hover,.gs-it.on{background:var(--accent-soft)}
+.gs-vacio{padding:14px 10px;color:var(--muted);font-size:13.5px}
+body.sin-sesion .gsbar{display:none}
+@media (max-width:760px){.gsbar{padding:10px 14px}.gs-res{left:14px;width:calc(100% - 28px);top:54px;max-height:65vh}}
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .top p{margin:4px 0 0;color:var(--muted)}
 .bnav{display:none}
@@ -229,7 +239,11 @@ table.t{width:100%;border-collapse:collapse}
     <nav class="nav" id="nav"></nav>
     <div class="side-foot" id="sidefoot">Conectando…</div>
   </aside>
-  <main class="main" id="view"></main>
+  <div class="maincol">
+    <div class="gsbar"><div class="bq gs-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="in" id="gsq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Buscar en todo: presupuesto, cliente, RUC, OT, factura, recibo, proveedor…" oninput="gsBuscar()" onfocus="gsBuscar()" onkeydown="gsTecla(event)"><kbd class="gs-k hide-m">/</kbd></div>
+      <div class="gs-res card" id="gsres" hidden></div></div>
+    <main class="main" id="view"></main>
+  </div>
 </div>
 <nav class="bnav" id="bnav"></nav>
 <div id="layer"></div>
@@ -2586,6 +2600,79 @@ async function editarCta(cod){
 }
 
 /* ===== menú "Más" para celular ===== */
+/* ============ BUSCADOR GENERAL (barra superior, en todas las pantallas) ============
+   Busca a la vez en presupuestos, clientes, OT, facturas, cobros y pagos, órdenes de pago, compras,
+   proveedores, materiales y productos. Atajos: "/" o Ctrl/Cmd+K para buscar, Esc para cerrar. */
+const GS_TIPOS = {pres:'Presupuesto', cli:'Cliente', ot:'Orden de trabajo', fac:'Factura', mov:'Caja', op:'Orden de pago', compra:'Compra', prov:'Proveedor', mat:'Material', prod:'Producto'};
+let gsSel = 0, gsLista = [];
+function gsResultados(q){
+  q = String(q || '').trim(); if (normTxt(q).length < 2) return [];
+  const qd = soloDig(q); const dig = s => qd.length >= 4 && soloDig(s).includes(qd);
+  const R = []; const add = (tipo, id, titulo, sub, extra, fecha) => R.push({tipo, id, titulo, sub, extra, fecha: fecha || ''});
+  (S.presupuestos || []).forEach(p => { const c = p.cliente || {};
+    if (coincidePres(p, q))
+      add('pres', p.id, `${p.numero || 'Sin número'} · ${c.nombre || 'Sin cliente'}`, `${(EST[p.estado] || {}).n || p.estado || ''}${+p.precioFinal ? ' · ' + gs(p.precioFinal) : ''}`, '', p.actualizado || p.creado); });
+  buscarClientes(q, 50).forEach(c => add('cli', c.id, c.nombre + (c.empresa ? ' · ' + c.empresa : ''), [c.documento ? (c.tipoDoc === 'ci' ? 'CI ' : 'RUC ') + c.documento : '', c.telefono].filter(Boolean).join(' · ') || 'Cliente'));
+  (S.ots || []).forEach(o => { if (coincide([o.id, o.cliente, o.codigo, o.descripcion, o.presNum].join(' '), q))
+    add('ot', o.id, `${o.id} · ${o.cliente || ''}`, [o.codigo, o.descripcion, o.estado].filter(Boolean).join(' · '), '', o.creado || o.fechaPrometida); });
+  try { ventasContables().forEach(v => { if (coincide([v.numero, v.cliente, v.doc, v.presNum].join(' '), q) || dig(v.numero) || dig(v.doc))
+    add('fac', v.presId, `Factura ${v.numero || ''} · ${v.cliente || ''}`, `${fDate(v.fecha)} · ${gs(v.total)}${v.presNum ? ' · ' + v.presNum : ''}`, '', v.fecha); }); } catch(e) {}
+  (S.movimientos || []).forEach(m => { const pn = m.presupuestoId ? ((S.presupuestos.find(x => x.id === m.presupuestoId) || {}).numero || '') : '';
+    const op = m.opId ? ((S.ordenes || []).find(o => o.id === m.opId) || {}) : {};
+    const txt = [m.concepto, m.numeroRecibo, m.comprobante, pn, m.opId, op.beneficiario, CAT_ING[m.categoria]].join(' ');
+    if (coincide(txt, q) || (qd.length >= 4 && String(Math.round(+m.monto || 0)) === qd)) {
+      const tit = m.tipo === 'egreso' ? `Pago ${m.opId || ''} · ${op.beneficiario || ''}` : m.tipo === 'transferencia' ? 'Transferencia' : `${CAT_ING[m.categoria] || 'Ingreso'}${pn ? ' · ' + pn : ''}${m.numeroRecibo ? ' · ' + m.numeroRecibo : ''}`;
+      add('mov', m.id, tit, `${fDate(m.fecha)} · ${gs(m.monto)}${m.concepto ? ' · ' + m.concepto : ''}${m.anulado ? ' · ANULADO' : ''}`, mesDe(m.fecha), m.fecha); } });
+  (S.ordenes || []).forEach(o => { if (coincide([o.id, o.beneficiario, o.concepto].join(' '), q))
+    add('op', o.id, `${o.id} · ${o.beneficiario || ''}`, `${fDate(o.fecha)} · ${gs(o.monto)} · ${o.estado || ''}`, '', o.fecha); });
+  (S.compras || []).forEach(c => { if (coincide([c.numeroFactura, provNombre(c.proveedorId), (c.items || []).map(i => i.descripcion).join(' ')].join(' '), q) || dig(c.numeroFactura))
+    add('compra', c.id, `Compra ${c.numeroFactura || 's/n'} · ${provNombre(c.proveedorId)}`, `${fDate(c.fecha)} · ${gs(c.total)}${c.anulada ? ' · ANULADA' : ''}`, '', c.fecha); });
+  (S.proveedores || []).forEach(p => { if (coincide([p.nombre, p.ruc, p.telefono, p.contacto].join(' '), q) || dig(p.ruc) || dig(p.telefono)) add('prov', p.id, p.nombre, p.ruc ? 'RUC ' + p.ruc : 'Proveedor'); });
+  (S.materiales || []).forEach(m => { if (coincide([m.nombre, m.proveedor].join(' '), q)) add('mat', m.id, m.nombre, m.proveedor || 'Material', m.nombre); });
+  (S.productos || []).forEach(p => { if (coincide([p.codigo, p.nombre, p.medidas].join(' '), q)) add('prod', p.id, `${p.codigo || ''} · ${p.nombre || ''}`, p.medidas || 'Producto', p.codigo || p.nombre); });
+  const orden = Object.keys(GS_TIPOS);
+  return R.sort((a,b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo) || String(b.fecha).localeCompare(String(a.fecha)));
+}
+function gsBuscar(){
+  const q = $('#gsq').value; const box = $('#gsres'); clearTimeout(window._gst);
+  window._gst = setTimeout(() => {
+    if (normTxt(q).length < 2) { box.hidden = true; box.innerHTML = ''; return; }
+    const R = gsResultados(q); const porTipo = {}; R.forEach(r => (porTipo[r.tipo] = porTipo[r.tipo] || []).push(r));
+    gsLista = []; let html = '';
+    Object.entries(porTipo).forEach(([t, L]) => { html += `<div class="gs-g">${GS_TIPOS[t]}${L.length > 6 ? ` <span>${L.length} · se muestran 6</span>` : ''}</div>`;
+      L.slice(0, 6).forEach(r => { const i = gsLista.push(r) - 1; html += `<button type="button" class="gs-it" data-i="${i}" onmousedown="event.preventDefault()" onclick="gsIr(${i})"><b>${esc(r.titulo)}</b><span>${esc(r.sub || '')}</span></button>`; }); });
+    gsSel = 0; box.innerHTML = html || `<div class="gs-vacio">Sin resultados para “${esc(q)}”</div>`; box.hidden = false; gsMarcar();
+  }, 150);
+}
+function gsMarcar(){ document.querySelectorAll('#gsres .gs-it').forEach(b => b.classList.toggle('on', +b.dataset.i === gsSel)); const b = document.querySelector(`#gsres .gs-it[data-i="${gsSel}"]`); if (b) b.scrollIntoView({block:'nearest'}); }
+function gsTecla(e){
+  if (e.key === 'Escape') { gsCerrar(); e.target.blur(); return; }
+  if (!gsLista.length || $('#gsres').hidden) return;
+  if (e.key === 'ArrowDown') { gsSel = Math.min(gsLista.length - 1, gsSel + 1); gsMarcar(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { gsSel = Math.max(0, gsSel - 1); gsMarcar(); e.preventDefault(); }
+  else if (e.key === 'Enter') { gsIr(gsSel); e.preventDefault(); }
+}
+function gsCerrar(){ const b = $('#gsres'); if (b) { b.hidden = true; } }
+function gsLimpiar(){ $('#gsq').value = ''; gsCerrar(); $('#gsq').focus(); }
+function gsIr(i){
+  const r = gsLista[i]; if (!r) return; gsCerrar(); $('#gsq').blur();
+  const tras = fn => setTimeout(fn, 80);
+  if (r.tipo === 'pres' || r.tipo === 'fac') { if (!r.id) return; go('presupuestos'); tras(() => openDetail(r.id)); }
+  else if (r.tipo === 'cli') { go('clientes'); tras(() => fichaCliente(r.id)); }
+  else if (r.tipo === 'ot') { S.otId = r.id; go('ot'); tras(() => { if (S.route === 'ot') dibujarOT(); }); }
+  else if (r.tipo === 'mov') { S.cj.tab = 'mov'; S.cj.mes = r.extra; S.cj.fondo = ''; go('caja'); }
+  else if (r.tipo === 'op') { S.cj.tab = 'op'; S.cj.est = 'todas'; go('caja'); }
+  else if (r.tipo === 'compra') { S.sk.tab = 'compras'; go('stock'); }
+  else if (r.tipo === 'prov') { S.sk.tab = 'proveedores'; go('stock'); tras(() => nuevoProveedor(r.id)); }
+  else if (r.tipo === 'mat') { S.sk.tab = 'existencias'; S.bq.stock = r.extra; go('stock'); }
+  else if (r.tipo === 'prod') { S.catTab = 'prod'; S.bq.prod = r.extra; go('catalogo'); }
+}
+document.addEventListener('keydown', e => {
+  const t = e.target; const escribiendo = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !escribiendo)) { const i = $('#gsq'); if (i && S.mode !== 'login') { e.preventDefault(); i.focus(); i.select(); } }
+});
+document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('.gsbar')) gsCerrar(); });
+
 function viewMenu(){
   return `<div class="top"><div><h1>Menú</h1></div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">${ROUTES.filter(r => r.k !== 'menu').map((r, i, L) => `${!i || L[i-1].g !== r.g ? `<div class="small muted" style="grid-column:1/-1;text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin-top:${i ? 8 : 0}px">${r.g}</div>` : ''}<a href="#${r.k}" class="card pad" style="text-decoration:none;color:var(--ink);display:flex;flex-direction:column;gap:8px;align-items:flex-start"><span style="width:26px;height:26px;color:var(--accent)">${IC[r.ic]}</span><b>${r.n}</b></a>`).join('')}</div>`;
 }
