@@ -1140,19 +1140,24 @@ function viewProductos(ro){
 }
 let prodEdit = null;
 async function editProd(id){
-  const p = id ? clone(S.productos.find(x => x.id === id)) : {codigo:'', nombre:'', medidas:'', horas:'', precioActual:'', notas:'', bom:[]};
+  const p = id ? clone(S.productos.find(x => x.id === id)) : {codigo:'', nombre:'', medidas:'', horas:'', precioActual:'', notas:'', bom:[]}; const pe = p.espec || {};
   prodEdit = p;
   const bomRows = () => (prodEdit.bom||[]).map((b, j) => `<tr><td><select class="in" data-pb="${j}" data-k="materialId"><option value="">Elegir…</option>${S.materiales.map(m => `<option value="${esc(m.id)}" ${b.materialId===m.id?'selected':''}>${esc(m.nombre)} (${esc(m.unidad)})</option>`).join('')}</select></td><td style="width:90px"><input class="in r" type="number" step="0.01" data-pb="${j}" data-k="cant" value="${esc(b.cant)}"></td><td style="width:30px"><button class="x" data-pbx="${j}">×</button></td></tr>`).join('');
   const r = await dialog(id ? 'Editar producto' : 'Nuevo producto', `<div style="display:flex;flex-direction:column;gap:10px;max-height:65vh;overflow:auto">
     <div class="grid2"><label class="f">Código *<input class="in" id="pC" value="${esc(p.codigo)}" placeholder="GC1"></label><label class="f">Horas de fabricación *<input class="in r" type="number" step="0.25" id="pH" value="${esc(p.horas)}"></label></div>
     <label class="f">Nombre *<input class="in" id="pN" value="${esc(p.nombre)}"></label>
-    <div class="grid2"><label class="f">Medidas estándar<input class="in" id="pM" value="${esc(p.medidas)}" placeholder="L × A × H mm"></label><label class="f">Precio actual (₲)<span class="h">Opcional, para comparar</span><input class="in r" type="number" id="pPA" value="${esc(p.precioActual||'')}"></label></div>
-    <div><b class="small">Materiales por unidad</b><table class="lines"><tbody id="pBom">${bomRows()}</tbody></table><button class="btn sm ghost" id="pAddB">+ Material</button></div>
+    <div class="grid2"><label class="f">Medidas estándar<input class="in" id="pM" value="${esc(p.medidas)}" placeholder="L × A × H mm (exteriores)"></label><label class="f">Precio actual (₲)<span class="h">Opcional, para comparar</span><input class="in r" type="number" id="pPA" value="${esc(p.precioActual||'')}"></label></div>
+    <div class="grid2"><label class="f">Peso contenido (kg)<span class="h">Opcional · define si lleva ruedas</span><input class="in r" type="number" id="pPeso" value="${esc(pe.peso||'')}"></label>
+      <div class="grid2"><label class="f">Puertas/tapas<input class="in r" type="number" min="1" step="1" placeholder="1" id="pPu" value="${esc(pe.puertas||'')}"></label>
+      <label class="f">Color<select class="in" id="pCol">${Object.keys(COLORES_CASE).map(k => `<option ${colorCase(pe.color)===k?'selected':''}>${k}</option>`).join('')}</select></label></div></div>
+    <div><b class="small">Materiales por unidad</b><table class="lines"><tbody id="pBom">${bomRows()}</tbody></table>
+      <div class="row" style="gap:8px"><button class="btn sm ghost" id="pAddB">+ Material</button><button class="btn sm" id="pEst">Estimar materiales y horas</button></div>
+      <div class="small muted" id="pEstInfo" style="margin-top:6px"></div></div>
     <div class="grid2"><label class="f">IVA del producto<select class="in" id="pIva">${[['','Usar el general'],['10','10%'],['5','5%'],['0','Exento']].map(([k,n]) => `<option value="${k}" ${String(p.tasaIva ?? '')===k?'selected':''}>${n}</option>`).join('')}</select></label>
     <label class="f">Notas<input class="in" id="pNo" value="${esc(p.notas||'')}"></label></div>
     ${id ? `<button class="btn sm bad" style="align-self:flex-start" id="pDel">Eliminar producto</button>` : ''}</div>`, 'Guardar', () => {
       const cod = $('#pC').value.trim(), n = $('#pN').value.trim(); if (!cod || !n) { toast('Código y nombre son obligatorios'); return false; }
-      return {codigo:cod.toUpperCase(), nombre:n, medidas:$('#pM').value.trim(), horas:pf($('#pH').value), precioActual:pf($('#pPA').value)||null, notas:$('#pNo').value.trim(), tasaIva: $('#pIva').value === '' ? null : +$('#pIva').value, bom:(prodEdit.bom||[]).filter(b => b.materialId && +b.cant > 0), actualizado:now()}; });
+      return {codigo:cod.toUpperCase(), nombre:n, medidas:$('#pM').value.trim(), horas:pf($('#pH').value), precioActual:pf($('#pPA').value)||null, notas:$('#pNo').value.trim(), tasaIva: $('#pIva').value === '' ? null : +$('#pIva').value, espec:{peso:pf($('#pPeso').value)||null, puertas:pf($('#pPu').value)||null, color:$('#pCol').value}, bom:(prodEdit.bom||[]).filter(b => b.materialId && +b.cant > 0), actualizado:now()}; });
   if (r === 'deleted') return;
   if (r) await put('productos', id || 'p-' + uid(), r);
   prodEdit = null;
@@ -1160,11 +1165,32 @@ async function editProd(id){
 document.addEventListener('click', async e => {
   const t = e.target;
   if (t.id === 'pAddB' && prodEdit) { prodEdit.bom.push({materialId:'', cant:1}); refreshBom(); }
+  if (t.id === 'pEst' && prodEdit) estimarProducto();
+  if (t.id === 'pUsaH' && prodEdit) { $('#pH').value = t.dataset.h; t.remove(); }
   if (t.dataset && t.dataset.pbx != null && prodEdit) { prodEdit.bom.splice(+t.dataset.pbx, 1); refreshBom(); }
   if (t.id === 'pDel' && prodEdit) { const id = prodEdit.id; t.closest('.dlg-ov').remove(); if (await dialog('Eliminar producto', `¿Eliminar ${esc(prodEdit.codigo)}? Los presupuestos guardados no cambian.`, 'Eliminar')) await del('productos', id); prodEdit = null; }
 });
 document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.pb != null && prodEdit) { const b = prodEdit.bom[+t.dataset.pb]; b[t.dataset.k] = t.dataset.k === 'cant' ? pf(t.value) : t.value; } });
 document.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.pb != null && prodEdit) { const b = prodEdit.bom[+t.dataset.pb]; b[t.dataset.k] = t.dataset.k === 'cant' ? pf(t.value) : t.value; } });
+// Estima materiales y horas de un producto con la misma regla que "Estimar materiales" del presupuesto.
+// Las medidas estándar del producto son EXTERIORES (mm): se les resta el espesor de pared para obtener el interior.
+// Solo agrega los materiales que el producto todavía no tiene; no cambia cantidades ya cargadas.
+function estimarProducto(){
+  const info = $('#pEstInfo'); const nums = ($('#pM').value.match(/\d+(?:[.,]\d+)?/g) || []).map(pf);
+  if (nums.length !== 3) { toast('Escribí las medidas estándar como largo × ancho × alto en mm (ej. 510 × 450 × 200)'); $('#pM').focus(); return; }
+  const R = reglas(), pared = 2 * ((+R.espesorPanel || 0) + (+R.espesorEspuma || 0)); const [l, a, h] = nums.map(n => n - pared);
+  if (!(l > 0 && a > 0 && h > 0)) { toast(`Las medidas exteriores no alcanzan para la pared (${fmtN(pared)} mm por lado a lado)`); return; }
+  const g = geoCase(l, a, h, pf($('#pPeso').value), pf($('#pPu').value), colorCase($('#pCol').value));
+  if (!g.lineas.length) { info.textContent = 'No hay materiales con rol asignado en Configuración → Materiales: no se pudo estimar.'; return; }
+  const ya = new Set((prodEdit.bom || []).map(b => b.materialId).filter(Boolean));
+  const nuevos = g.lineas.filter(x => !ya.has(x.materialId));
+  prodEdit.bom = [...(prodEdit.bom || []).filter(b => b.materialId), ...nuevos.map(x => ({materialId:x.materialId, cant:x.cant}))]; refreshBom();
+  const hAct = pf($('#pH').value); if (!(hAct > 0)) $('#pH').value = g.horas;
+  info.innerHTML = `Interior usado: ${fmtN(l)} × ${fmtN(a)} × ${fmtN(h)} mm (exterior menos ${fmtN(pared)} mm de pared). `
+    + (nuevos.length ? `Se agregaron ${nuevos.length} material${nuevos.length === 1 ? '' : 'es'}` : 'No había materiales nuevos para agregar')
+    + (g.lineas.length - nuevos.length ? `; ${g.lineas.length - nuevos.length} ya estaba${g.lineas.length - nuevos.length === 1 ? '' : 'n'} cargado${g.lineas.length - nuevos.length === 1 ? '' : 's'} y no se cambi${g.lineas.length - nuevos.length === 1 ? 'ó' : 'aron'}.` : '.')
+    + ` Horas estimadas: ${fmtN(g.horas, 2)} h/u` + (hAct > 0 && hAct !== g.horas ? ` <button type="button" class="btn sm ghost" id="pUsaH" data-h="${g.horas}">Usar ${fmtN(g.horas, 2)} h</button>` : '.') + ' Revisá las cantidades antes de guardar.';
+}
 function refreshBom(){ const tb = $('#pBom'); if (!tb) return; tb.innerHTML = (prodEdit.bom||[]).map((b, j) => `<tr><td><select class="in" data-pb="${j}" data-k="materialId"><option value="">Elegir…</option>${S.materiales.map(m => `<option value="${esc(m.id)}" ${b.materialId===m.id?'selected':''}>${esc(m.nombre)} (${esc(m.unidad)})</option>`).join('')}</select></td><td style="width:90px"><input class="in r" type="number" step="0.01" data-pb="${j}" data-k="cant" value="${esc(b.cant)}"></td><td style="width:30px"><button class="x" data-pbx="${j}">×</button></td></tr>`).join(''); }
 
 /* ============ ASISTENTE (simulación WhatsApp) ============ */
