@@ -1,0 +1,45 @@
+# Cotizaciones del día (venta Cambios Chaco) para presupuestos en dólares o reales.
+# Lee la página de Cambios Chaco y publica gestion.lflhardcase.com.py/datos/cotizaciones.json
+# usando los mismos secretos FTP del workflow "Publicar en hosting".
+# Corre de lunes a sábado a las 8:10, 11:10, 14:10 y 17:10 (hora de Asunción, UTC-3).
+# Si no logra leer dólar y real, falla (GitHub avisa por correo) y no toca el archivo publicado:
+# la app sigue usando la última cotización buena y avisa si está vieja.
+name: Cotizaciones Cambios Chaco
+
+on:
+  schedule:
+    - cron: "10 11,14,17,20 * * 1-6"
+  workflow_dispatch:
+
+concurrency:
+  group: cotizaciones
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cotizar:
+    runs-on: ubuntu-latest
+    env:
+      FTP_READY: ${{ secrets.FTP_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Leer Cambios Chaco y armar cotizaciones.json
+        run: python3 scripts/cotizacion_chaco.py --salida out/cotizaciones.json
+
+      - name: Avisar si faltan los secretos FTP
+        if: env.FTP_READY != 'true'
+        run: echo "::warning::Faltan los secretos FTP. No se publicó la cotización."
+
+      - name: Publicar en LFL Gestión (datos/)
+        if: env.FTP_READY == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./out/
+          server-dir: ./public_html/gestion/datos/

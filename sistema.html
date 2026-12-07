@@ -644,15 +644,15 @@ function viewLista(){
     ${L.map(p => `<tr class="click" onclick="openDetail('${esc(p.id)}')"><td style="white-space:nowrap"><b>${esc(p.numero)}</b><div class="small muted">v${(p.versiones||[]).length||0}</div></td>
       <td>${esc(p.cliente&&p.cliente.nombre)}<div class="small muted">${esc(p.cliente&&p.cliente.empresa||'')}</div><div class="show-m" style="margin-top:4px">${estTag(p.estado, p.aprobado)}</div></td>
       <td class="hide-m small">${esc((p.productos||[]).join(', ')||'—')}</td>
-      <td class="r num" style="white-space:nowrap"><b>${p.precioFinal ? gs(p.precioFinal) : '—'}</b></td>
+      <td class="r num" style="white-space:nowrap"><b>${p.precioFinal ? gs(p.precioFinal) : '—'}</b>${p.moneda && p.moneda !== 'PYG' && p.totalMoneda ? `<div class="small muted">${fmtME(p.totalMoneda, p.moneda)}</div>` : ''}</td>
       <td class="hide-m">${estTag(p.estado, p.aprobado)}</td><td class="hide-m small muted">${fDate(p.actualizado||p.creado)}</td></tr>`).join('')}
   </tbody></table>` : q.trim() ? (() => { const otros = S.lf.est === 'todos' ? 0 : S.presupuestos.filter(p => coincidePres(p, q)).length; return otros ? `<div class="empty"><b>Sin resultados en esta pestaña</b>Hay ${otros} en otros estados. <button class="btn sm" style="margin-top:8px" onclick="S.lf.est='todos';render()">Ver en Todos</button></div>` : sinResultados(q); })() : `<div class="empty"><b>No hay presupuestos ${S.lf.est==='abiertos'?'abiertos':''}</b>Creá uno desde “Nuevo” o desde el Asistente.</div>`}</div>`)}`;
 }
 
 /* ============ EDITOR / CALCULADORA ============ */
 function newDraft(from){
-  const p = P();
-  S.draft = from ? clone(from) : {cliente:{nombre:'', telefono:'', empresa:'', email:'', tipoDoc:'ruc', documento:'', razonSocial:''}, items:[], adicionales:[], margen: p.margenObjetivo ?? 35, descuento:0, notas:'', motivoCambio:''};
+  const p = P(); cargarCotizaciones();
+  S.draft = from ? clone(from) : {cliente:{nombre:'', telefono:'', empresa:'', email:'', tipoDoc:'ruc', documento:'', razonSocial:''}, items:[], adicionales:[], margen: p.margenObjetivo ?? 35, descuento:0, notas:'', motivoCambio:'', moneda:'PYG'};
 }
 function draftSig(){ const d = S.draft; if (!d) return ''; return d.items.map(i => i.id + ':' + (i.lineas||[]).length).join('|') + '#' + d.adicionales.length + '#' + (S.editId||'') + '#' + S.materiales.length + '#' + S.productos.length + '#' + (d.cliente && d.cliente.clienteId || '') + '#' + (S.params?1:0); }
 function matById(id){ return S.materiales.find(m => m.id === id); }
@@ -757,6 +757,50 @@ function viewEditor(){
    <div class="sum card pad" id="sum"></div>
   </div>`;
 }
+/* ============ MONEDA DEL CLIENTE · cotización VENTA de Cambios Chaco ============
+   El costo y el precio se calculan en guaraníes; el presupuesto se puede presentar en dólares o reales.
+   La cotización la publica a diario una tarea de GitHub en datos/cotizaciones.json (mismo sitio) y queda
+   fija en cada versión del presupuesto. La factura sigue en guaraníes. */
+const MONEDAS = {PYG:{n:'Guaraní', s:'₲', pdf:'Gs.', plural:'guaraníes'}, USD:{n:'Dólar', s:'US$', pdf:'US$', plural:'dólares estadounidenses'}, BRL:{n:'Real', s:'R$', pdf:'R$', plural:'reales'}};
+let _cotizP = null;
+function cargarCotizaciones(forzar){
+  if (forzar) _cotizP = null;
+  if (!_cotizP) _cotizP = fetch('datos/cotizaciones.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.ok ? r.json() : null)
+    .then(j => { S.cotiz = j && j.actual ? j : null; if (S.route === 'nuevo' && typeof renderSummary === 'function') renderSummary(); return S.cotiz; })
+    .catch(() => { _cotizP = null; S.cotiz = null; return null; });
+  return _cotizP;
+}
+const cotizDe = m => (S.cotiz && S.cotiz.actual && S.cotiz.actual[m] && +S.cotiz.actual[m].venta) || 0;
+// "05/12/2026 12:15" -> días hábiles (lun-sáb) transcurridos hasta hoy
+function diasHabDesde(txt){
+  const m = String(txt || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (!m) return 99;
+  const d = new Date(+m[3], +m[2] - 1, +m[1]); const hoy = new Date(); hoy.setHours(0,0,0,0); let n = 0;
+  for (const x = new Date(d); x < hoy; x.setDate(x.getDate() + 1)) { const y = new Date(x); y.setDate(y.getDate() + 1); if (y.getDay() !== 0 && y <= hoy) n++; }
+  return n;
+}
+const monVer = v => (v && v.moneda && v.moneda !== 'PYG' && +v.tc > 0) ? v.moneda : null;
+const me2 = (gsMonto, tc) => Math.round((+gsMonto || 0) / tc * 100) / 100;
+const fmtME = (v, m) => `${MONEDAS[m].s} ${fmtN(v, 2)}`;
+const totalGsVer = v => { const c = v.calc || {}, pr = v.params || {}; return (+c.precio || 0) + ((+pr.ivaPct) ? (+c.iva || 0) : 0); };
+function setMoneda(m){ const d = S.draft; if (!d) return; d.moneda = m;
+  if (m !== 'PYG') { const v = cotizDe(m); if (v) { d.tc = v; d.tcFecha = S.cotiz.actual.actualizacion || ''; d.tcManual = false; } else { d.tc = d.tc && d.tcMon === m ? d.tc : ''; d.tcFecha = ''; d.tcManual = true; } d.tcMon = m; }
+  renderSummary(); }
+function setTC(v){ const d = S.draft; if (!d) return; d.tc = pf(String(v).replace(/\./g, '').replace(',', '.')); d.tcManual = true; d.tcFecha = 'cargada a mano ' + fDate(now()); renderSummary(); }
+function bloqueMoneda(d, totalGs){
+  const m = d.moneda || 'PYG';
+  const chips = Object.entries(MONEDAS).map(([k, x]) => `<button type="button" class="btn sm ${m === k ? 'pri' : 'ghost'}" onclick="setMoneda('${k}')">${x.s} ${x.n}</button>`).join('');
+  let det = '';
+  if (m !== 'PYG') {
+    const viejo = !d.tcManual && diasHabDesde(d.tcFecha) > 1;
+    det = `<div style="background:#f6f5f2;border-radius:8px;padding:10px 12px;margin-top:8px">
+      <div class="row" style="justify-content:space-between;gap:8px"><span class="small muted">Cotización venta${d.tcManual ? ' (manual)' : ' · Cambios Chaco'}</span>
+      <input class="in r num" style="width:110px" inputmode="decimal" value="${+d.tc ? fmtN(d.tc, 2) : ''}" placeholder="₲ por ${MONEDAS[m].s}" onchange="setTC(this.value)"></div>
+      <div class="small muted" style="margin-top:4px">${d.tcFecha ? (d.tcManual ? esc(d.tcFecha) : 'Actualizada ' + esc(d.tcFecha)) : 'Sin cotización automática: cargala a mano'} · se fija al guardar esta versión</div>
+      ${viejo ? `<div class="note warn" style="margin-top:8px;font-size:12.5px">${IC.warn}<div>La cotización tiene más de 1 día hábil. Revisala antes de enviar.</div></div>` : ''}</div>
+      ${+d.tc ? `<div class="tot" style="margin-top:10px"><span>Precio para el cliente</span><span class="num">${fmtME(me2(totalGs, d.tc), m)}</span></div>` : ''}`;
+  }
+  return `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><div class="small" style="margin-bottom:6px"><b>Moneda para el cliente</b></div><div class="row" style="gap:6px;flex-wrap:wrap">${chips}</div>${det}</div>`;
+}
 function renderSummary(){
   const el = $('#sum'); if (!el || !S.draft) return;
   const d = S.draft, c = calc(d.items, d.adicionales, P(), d.margen, d.descuento), Pp = P();
@@ -782,6 +826,7 @@ function renderSummary(){
     ${(+Pp.ivaPct) ? `<div class="tot"><span>Total a cobrar <small>IVA incluido</small></span><span class="num">${gs(c.precio + c.iva)}</span></div>
     <div class="ln small muted"><span>Precio sin IVA ${gs(c.precio)} + IVA ${fmtN(Pp.ivaPct,1)}% ${gs(c.iva)}</span></div>` : `<div class="tot"><span>Precio</span><span class="num">${gs(c.precio)}</span></div>`}
     <div class="ln small muted"><span>${(+Pp.ivaPct) ? 'Este es el monto que se le pasa al cliente' : 'Impuestos: sin configurar'}</span><span>Margen final: <b style="color:${bajoMin?'var(--bad)':'var(--ink)'}">${pct(c.margenFinal)}</b></span></div>
+    ${bloqueMoneda(d, (+Pp.ivaPct) ? c.precio + c.iva : c.precio)}
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
       ${bajoMin ? `<div class="note bad">${IC.warn}<div>Margen por debajo del mínimo (${esc(Pp.margenMinimo)}%). Es una excepción que debe autorizar un socio.</div></div>` : ''}
       ${dtoAlto ? `<div class="note warn">${IC.warn}<div>Descuento mayor al máximo (${esc(Pp.descuentoMax)}%). Requiere autorización.</div></div>` : ''}
@@ -822,15 +867,19 @@ function cancelEdit(){ const id = S.editId; S.editId = null; S.draft = null; new
 function buildVersion(d, n){
   const c = calc(d.items, d.adicionales, P(), d.margen, d.descuento);
   return {v:n, fecha:now(), por:S.me, items:clone(d.items).map(it => ({...it, lineas:(it.lineas||[]).filter(l => l.materialId)})), adicionales:clone(d.adicionales).filter(a => a.concepto || +a.monto),
-    margen:+d.margen||0, descuento:+d.descuento||0, notas:d.notas||'', params:paramSnap(P()), calc:{mat:c.mat, horas:c.horas, mo:c.mo, desp:c.desp, gastos:c.gastos, adic:c.adic, costo:c.costo, precioRed:c.precioRed, dto:c.dto, precio:c.precio, margenFinal:c.margenFinal, iva:c.iva}};
+    margen:+d.margen||0, descuento:+d.descuento||0, notas:d.notas||'', params:paramSnap(P()), ...((d.moneda && d.moneda !== 'PYG') ? {moneda:d.moneda, tc:+d.tc, tcFecha:d.tcFecha || '', tcManual:!!d.tcManual, tcFuente:d.tcManual ? 'manual' : 'Cambios Chaco (venta)'} : {moneda:'PYG'}), calc:{mat:c.mat, horas:c.horas, mo:c.mo, desp:c.desp, gastos:c.gastos, adic:c.adic, costo:c.costo, precioRed:c.precioRed, dto:c.dto, precio:c.precio, margenFinal:c.margenFinal, iva:c.iva}};
 }
-function resumenCampos(ver){ return {precioFinal: ver.calc.precio, costoEstimado: ver.calc.costo, margenFinal: ver.calc.margenFinal, productos:[...new Set(ver.items.map(i => i.codigo))], items: ver.items.map(i => ({codigo:i.codigo, cantidad:i.cantidad}))}; }
+function resumenCampos(ver){ const mon = monVer(ver); return {moneda: mon || 'PYG', totalMoneda: mon ? me2(totalGsVer(ver), ver.tc) : null, precioFinal: ver.calc.precio, costoEstimado: ver.calc.costo, margenFinal: ver.calc.margenFinal, productos:[...new Set(ver.items.map(i => i.codigo))], items: ver.items.map(i => ({codigo:i.codigo, cantidad:i.cantidad}))}; }
 
 let saving = false;
 async function saveDraft(estado, origen){
   if (saving) return; saving = true;
   try {
     const d = S.draft;
+    if (d.moneda && d.moneda !== 'PYG') {
+      if (!(+d.tc > 0)) { toast(`Cargá la cotización del ${MONEDAS[d.moneda].n.toLowerCase()} para guardar`); return; }
+      if (!d.tcManual && diasHabDesde(d.tcFecha) > 1 && !(await dialog('Cotización desactualizada', `La cotización de Cambios Chaco es del ${esc(d.tcFecha || '?')}. ¿Guardar igual con ₲ ${fmtN(d.tc, 2)}?`, 'Guardar igual'))) return;
+    }
     if (S.editId) {
       const p = S.presupuestos.find(x => x.id === S.editId); if (!p) throw new Error('no existe');
       const ver = buildVersion(d, (p.versiones||[]).length + 1);
@@ -923,6 +972,7 @@ function renderLayer(){
           ${+(ver.params && ver.params.ivaPct) ? `<div class="row" style="justify-content:space-between;grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px"><span class="muted">Precio sin IVA + IVA ${fmtN(ver.params.ivaPct,1)}%</span><span class="num">${gs(c.precio)} + ${gs(c.iva)}</span></div>
           <div class="row" style="justify-content:space-between;grid-column:1/-1;font-family:var(--fh);font-size:24px;font-weight:700"><span>Total a cobrar <span class="small muted" style="font-family:var(--fb);font-weight:600">IVA incl.</span></span><span class="num">${gs(c.precio + c.iva)}</span></div>`
           : `<div class="row" style="justify-content:space-between;font-family:var(--fh);font-size:24px;font-weight:700"><span>Precio</span><span class="num">${gs(c.precio)}</span></div>`}
+          ${monVer(ver) ? `<div class="row" style="justify-content:space-between;grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px"><span><b>Precio para el cliente</b><div class="small muted">${MONEDAS[ver.moneda].n} · cotización ₲ ${fmtN(ver.tc, 2)}${ver.tcFecha ? ' · ' + esc(ver.tcFecha) : ''}</div></span><b class="num" style="font-size:20px">${fmtME(me2(totalGsVer(ver), ver.tc), ver.moneda)}</b></div>` : ''}
         </div>` : `<div class="note warn" style="margin-top:12px">${IC.warn}<div>Sin cálculo completo todavía.</div></div>`}
         ${ver.notas ? `<p class="small" style="margin:12px 0 0"><b>Notas:</b> ${esc(ver.notas)}</p>` : ''}
       </div>` : ''}
@@ -946,7 +996,8 @@ function textoCliente(p, ver){
   return [`*LFL HARDCASE — Presupuesto ${p.numero}${ver.v > 1 ? ' (v' + ver.v + ')' : ''}*`,
     `Cliente: ${p.cliente.nombre}${p.cliente.empresa ? ' — ' + p.cliente.empresa : ''}`,
     `Fecha: ${fDate(ver.fecha)} · Validez: ${pr.validezDias ?? '—'} días`, '', ...lin, '',
-    (+pr.ivaPct) ? `Subtotal: ${gs(c.precio)}\nIVA ${fmtN(pr.ivaPct,1)}%: ${gs(c.iva)}\n*Total: ${gs(c.precio + c.iva)}*` : `*Total: ${gs(c.precio)}*`,
+    (() => { const mon = monVer(ver), f = v => mon ? fmtME(me2(v, ver.tc), mon) : gs(v);
+      return (+pr.ivaPct) ? `Subtotal: ${f(c.precio)}\nIVA ${fmtN(pr.ivaPct,1)}%: ${f(c.iva)}\n*Total: ${f(c.precio + c.iva)}*` : `*Total: ${f(c.precio)}*`; })(),
     `Anticipo: ${pr.anticipoPct ?? '—'}% · Entrega: ${pr.plazoEntrega || 'a confirmar'}`,
     ver.notas ? `\nNotas: ${ver.notas}` : ''].join('\n').trim();
 }
@@ -1012,6 +1063,9 @@ function editPres(id){
   S.draft = {cliente:clone(p.cliente), items:clone(last.items||[]).map(i => { const it = {...i, id:i.id||uid()};
       if (it.tipo === 'medida' && it.dims && it.dims.u !== 'mm' && it.dims.l) { ['l','a','h'].forEach(k => it.dims[k] = Math.round(+it.dims[k] * 10)); it.dims.u = 'mm'; it.medidas = `${it.dims.l} × ${it.dims.a} × ${it.dims.h} mm`; }
       return it; }), adicionales:clone(last.adicionales||[]), margen:last.margen ?? P().margenObjetivo ?? 35, descuento:last.descuento||0, notas:last.notas||'', motivoCambio:''};
+  // misma moneda que la última versión; la cotización se actualiza a la del día (o queda la anterior si no hay)
+  S.draft.moneda = last.moneda || 'PYG'; S.draft.tc = last.tc || ''; S.draft.tcFecha = last.tcFecha || ''; S.draft.tcManual = !!last.tcManual; S.draft.tcMon = S.draft.moneda;
+  cargarCotizaciones().then(() => { if (S.draft && S.draft.moneda !== 'PYG' && cotizDe(S.draft.moneda)) { S.draft.tc = cotizDe(S.draft.moneda); S.draft.tcFecha = S.cotiz.actual.actualizacion || ''; S.draft.tcManual = false; if (S.route === 'nuevo') renderSummary(); } });
   // precios de materiales actualizados al catálogo vigente
   S.draft.items.forEach(it => (it.lineas||[]).forEach(l => { const m = matById(l.materialId); if (m) { l.precio = +m.precio||0; l.nombre = m.nombre; l.unidad = m.unidad; } }));
   S.detailId = null; $('#view').dataset.sig = ''; go('nuevo');
@@ -4022,21 +4076,25 @@ async function pdfPresupuesto(id, compartir){
   const y1 = pdfBloque(doc, 16, y, 100, 'Cliente', [cli.razonSocial || cli.nombre, cli.razonSocial && cli.nombre !== cli.razonSocial ? 'Atención: ' + cli.nombre : (cli.empresa || ''), cli.documento ? `${cli.tipoDoc === 'ci' ? 'C.I.' : 'RUC'} ${cli.documento}` : '', [cli.telefono, cli.email].filter(Boolean).join(' · ')]);
   const y2 = pdfBloque(doc, 128, y, 66, 'Condiciones', [vence ? 'Válido hasta ' + fPdf(vence) : 'Validez a confirmar', `Anticipo: ${pr.anticipoPct ?? '—'}%`, `Entrega: ${pr.plazoEntrega || 'a confirmar'}`, `Preparó: ${nm(p.creadoPor)}`]);
   const L = lineasFactura(p);
+  // moneda del cliente: importes convertidos con la cotización fijada en la versión (la factura sigue en guaraníes)
+  const mon = monVer(ver), cv = v => mon ? me2(v, ver.tc) : v, fx = v => mon ? `${MONEDAS[mon].pdf} ${fmtN(v, 2)}` : gsPdf(v);
+  const filasL = L.lineas.map(l => { const imp = cv(l.importe); return {l, imp, unit: mon ? Math.round(imp / (l.cantidad || 1) * 100) / 100 : l.importe / (l.cantidad || 1)}; });
+  const totalDoc = mon ? Math.round(filasL.reduce((a, f) => a + f.imp, 0) * 100) / 100 : L.total;
   tablaPdf(doc, {startY: Math.max(y1, y2) + 4, head:[['Cant.', 'Descripción', 'Precio unit.', 'Importe']],
-    body: L.lineas.map(l => [fmtN(l.cantidad, 0), {content: l.descripcion + (l.detalle ? '\n' + l.detalle : ''), _det: !!l.detalle}, gsPdf(l.importe / (l.cantidad || 1)), gsPdf(l.importe)]),
+    body: filasL.map(({l, imp, unit}) => [fmtN(l.cantidad, 0), {content: l.descripcion + (l.detalle ? '\n' + l.detalle : ''), _det: !!l.detalle}, fx(unit), fx(imp)]),
     didParseCell: d => { if (d.section === 'body' && d.column.index === 1 && d.cell.raw && d.cell.raw._det) { d.cell.styles.fontStyle = 'normal'; } },
     willDrawCell: d => { if (d.section === 'body' && d.column.index === 1 && d.cell.raw && d.cell.raw._det) { d.cell.styles.textColor = TINTA; } },
     columnStyles:{0:{halign:'center', cellWidth:14}, 2:{halign:'right', cellWidth:32}, 3:{halign:'right', cellWidth:32}}});
   y = doc.lastAutoTable.finalY + 6; const W = doc.internal.pageSize.getWidth();
-  const filas = []; if (+pr.ivaPct) filas.push(['Subtotal sin IVA', gsPdf(c.precio)], [`IVA ${fmtN(pr.ivaPct, 1)}%`, gsPdf(c.iva)]);
+  const filas = []; if (+pr.ivaPct) filas.push(['Subtotal sin IVA', fx(cv(c.precio))], [`IVA ${fmtN(pr.ivaPct, 1)}%`, fx(cv(c.iva))]);
   filas.forEach(([a, b]) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GRIS); doc.text(a, W - 66, y); doc.setTextColor(...TINTA); doc.text(b, W - 16, y, {align:'right'}); y += 5; });
-  doc.setFillColor(...TINTA); doc.rect(W - 86, y - 1, 70, 10, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('TOTAL', W - 82, y + 5.6); doc.text(gsPdf(L.total), W - 19, y + 5.6, {align:'right'});
+  doc.setFillColor(...TINTA); doc.rect(W - 86, y - 1, 70, 10, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('TOTAL', W - 82, y + 5.6); doc.text(fx(totalDoc), W - 19, y + 5.6, {align:'right'});
   y += 14;
-  if (+pr.anticipoPct) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GRIS); doc.text(`Anticipo para iniciar la fabricación (${fmtN(pr.anticipoPct, 0)}%): ${gsPdf(L.total * pr.anticipoPct / 100)}`, W - 16, y, {align:'right'}); y += 8; }
+  if (+pr.anticipoPct) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GRIS); doc.text(`Anticipo para iniciar la fabricación (${fmtN(pr.anticipoPct, 0)}%): ${fx(mon ? Math.round(totalDoc * pr.anticipoPct) / 100 : totalDoc * pr.anticipoPct / 100)}`, W - 16, y, {align:'right'}); y += 8; }
   const cond = [...String(P().condicionesPresupuesto || '').split('\n').map(s => s.trim()).filter(Boolean)];
   if (ver.notas) cond.unshift(ver.notas);
   if (cond.length) { y = pdfBloque(doc, 16, y, W - 32, 'Observaciones', cond, true) + 2; }
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text('Precios en guaraníes. Medidas en milímetros.', 16, y + 2); y += 12;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text(`Precios en ${MONEDAS[mon || 'PYG'].plural}. Medidas en milímetros.`, 16, y + 2); y += 12;
   const srcDis = await Promise.all((ver.items || []).map(it => disenoDeAsync(it)));
   y = await pdfDisenos(doc, y, (ver.items || []).map((it, i) => ({titulo:`${i + 1}. ${it.codigo === 'A medida' ? (it.nombre || 'Case a medida') : (it.codigo || '') + ' – ' + (it.nombre || '')}${it.medidas ? ' (' + it.medidas + ')' : ''}`, src:srcDis[i]})));
   pdfFirmas(doc, y, ['Aceptación del cliente']);
