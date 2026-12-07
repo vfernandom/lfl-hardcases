@@ -1,0 +1,25 @@
+# PRUEBA (no publica nada ni escribe en la base): lee las cotizaciones de Cambios Chaco
+# y muestra el resultado en el registro de la ejecución. Corre solo en ramas prueba/**.
+name: Prueba cotización Cambios Chaco
+on:
+  push:
+    branches: ["prueba/**"]
+    paths:
+      - "scripts/cotizacion_chaco.py"
+      - ".github/workflows/prueba-cotizacion.yml"
+permissions:
+  contents: read
+jobs:
+  leer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leer cotizaciones
+        run: python3 scripts/cotizacion_chaco.py
+      - name: Guardar páginas descargadas para revisar
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paginas-chaco
+          path: chaco_*.html
+          if-no-files-found: ignore
