@@ -1448,7 +1448,7 @@ async function iniciarSesion(session){
   S.facturas = fc.data || [];
   banner(''); render();
   if (!S.canal) S.canal = S.sb.channel('lfl-cambios')
-    .on('postgres_changes', {event:'*', schema:'public', table:'docs'}, ch => { if (ch.eventType === 'DELETE') quitarDoc(ch.old); else aplicarDoc(ch.new); render(); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'docs'}, ch => { if (ch.eventType === 'DELETE') quitarDoc(ch.old); else { aplicarDoc(ch.new); if (ch.eventType === 'INSERT' && ch.new && ch.new.col === 'wamsgs' && ch.new.data && ch.new.data.dir === 'in') setTimeout(() => avisoMensajeWA(ch.new.data), 700); } render(); })
     .on('postgres_changes', {event:'*', schema:'public', table:'facturas'}, ch => { if (ch.eventType === 'DELETE') { S.facturas = S.facturas.filter(f => f.id !== (ch.old || {}).id); render(); return; } const n = ch.new; const i = S.facturas.findIndex(f => f.id === n.id); if (i >= 0) S.facturas[i] = n; else S.facturas.push(n); render(); })
     .on('postgres_changes', {event:'*', schema:'public', table:'perfiles'}, ch => { const n = ch.new; const i = S.perfiles.findIndex(x => x.user_id === n.user_id); if (i >= 0) S.perfiles[i] = n; else S.perfiles.push(n); aplicarPerfiles(); render(); })
     .subscribe();
@@ -4226,10 +4226,43 @@ function revisarAvisos(){
   if (urg) ['#nav a[href="#tablero"]', '#bnav a[href="#tablero"]'].forEach(sel => { const el = document.querySelector(sel); if (el) el.insertAdjacentHTML('beforeend', `<span data-badge style="margin-left:auto;background:#E63946;color:#fff;border-radius:9px;font-size:11px;font-weight:700;padding:0 6px;line-height:17px;min-width:17px;text-align:center">${urg}</span>`); });
   const mapa = Object.fromEntries(A.map(a => [a.k, a.n]));
   if (_avisosPrev && 'Notification' in window && Notification.permission === 'granted') {
-    const nuevos = A.filter(a => a.nivel === 'bad' && a.n > (_avisosPrev[a.k] || 0));
+    const nuevos = A.filter(a => a.nivel === 'bad' && a.k !== 'wa' && a.n > (_avisosPrev[a.k] || 0)); // WhatsApp avisa por mensaje (avisoMensajeWA)
     if (nuevos.length) try { new Notification('LFL Gestión', {body: nuevos.map(a => `${a.n} ${a.txt}`).join('\n'), tag:'lfl-avisos', icon: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_LFL)}); } catch(e) {}
   }
-  _avisosPrev = mapa; return total;
+  _avisosPrev = mapa; tituloPestana(); return total;
+}
+/* aviso por cada mensaje de WhatsApp entrante: notificación con nombre y texto, sonido y contador en la pestaña */
+let _tituloBase = null;
+function tituloPestana(){
+  if (_tituloBase === null) _tituloBase = document.title.replace(/^\(\d+\)\s*/, '');
+  const n = (S.wachats || []).reduce((s, c) => s + (+c.noLeidos || 0), 0);
+  const t = (n ? `(${n}) ` : '') + _tituloBase; if (document.title !== t) document.title = t;
+}
+let _audioWA = null;
+function sonidoWA(){
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
+    _audioWA = _audioWA || new Ctx(); const ctx = _audioWA; if (ctx.state === 'suspended') ctx.resume();
+    [[880, 0], [1320, .13]].forEach(([f, t0]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + t0;
+      o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.18, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .22);
+      o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + .25);
+    });
+  } catch(e) {}
+}
+function avisoMensajeWA(m){
+  if (!m || !m.tel) return;
+  const chatId = 'wa-' + m.tel, c = (S.wachats || []).find(x => x.id === chatId) || {};
+  const viendo = !document.hidden && S.route === 'whatsapp' && S.waSel === chatId;
+  if (viendo) { if (c.noLeidos) waAbrir(chatId); return; }
+  sonidoWA();
+  const quien = c.nombre || ('+' + m.tel), texto = String(m.texto || '').slice(0, 160);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      const n = new Notification('WhatsApp · ' + quien, {body: texto, tag: chatId, renotify: true, icon: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_LFL)});
+      n.onclick = () => { try { window.focus(); } catch(e) {} n.close(); go('whatsapp'); waAbrir(chatId); };
+    } catch(e) {}
+  } else if (!document.hidden) toast('WhatsApp · ' + quien + ': ' + texto.slice(0, 80));
 }
 
 /* ---------- respaldo ---------- */
