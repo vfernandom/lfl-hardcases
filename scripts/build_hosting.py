@@ -15,7 +15,7 @@ DIST = ROOT / "dist"
 SITE = DIST / "site"
 GESTION = DIST / "gestion"
 
-SITE_FILES = ["index.html"] + sorted(p.name for p in ROOT.glob("0[1-9]_*.png"))
+SITE_FILES = ["index.html", "privacidad.html"] + sorted(p.name for p in ROOT.glob("0[1-9]_*.png"))
 GESTION_EXTRA = ["plantilla_catalogo_LFL.xlsx"]
 
 REPLACEMENTS = [
