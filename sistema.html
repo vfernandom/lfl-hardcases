@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <title>LFL Hardcase · Presupuestos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -718,6 +719,7 @@ function viewEditor(){
             <input class="in r" style="width:88px" type="number" placeholder="Alto" data-b="items.${i}.dims.h" value="${esc(it.dims&&it.dims.h||'')}">
             <button class="btn sm" onclick="recalcGeo(${i})">Estimar materiales y horas</button></div>
             <div class="row small" style="margin-bottom:10px;gap:8px">Tipo<select class="in" style="width:auto" data-b="items.${i}.espec.tipoCase">${Object.entries(TIPOS_CASE).map(([k,n]) => `<option value="${k}" ${(it.espec||{}).tipoCase===k?'selected':''}>${n}</option>`).join('')}</select>
+            Forma<select class="in" style="width:auto" data-b="items.${i}.espec.forma">${Object.entries(FORMAS_CASE).map(([k,n]) => `<option value="${k}" ${formaCase(it.espec)===k?'selected':''}>${n}</option>`).join('')}</select>
             Alto tapa (mm)<input class="in r" style="width:80px" type="number" data-b="items.${i}.espec.altoTapa" value="${esc((it.espec||{}).altoTapa||'')}">
             Peso contenido (kg)<input class="in r" style="width:70px" type="number" data-b="items.${i}.espec.peso" value="${esc((it.espec||{}).peso||'')}">
             Puertas/tapas<input class="in r" style="width:60px" type="number" min="1" step="1" placeholder="1" data-b="items.${i}.espec.puertas" value="${esc((it.espec||{}).puertas||'')}">
@@ -3141,7 +3143,7 @@ const COLORES_CASE = {Negro:['#2b2c2f','#1b1c1e','#3c3d41'], Blanco:['#ebebe7','
 const colorCase = t => { const n = normTxt(t); return Object.keys(COLORES_CASE).find(k => n.includes(normTxt(k))) || 'Negro'; };
 const _dibCache = {};
 // Dibujo en perspectiva del case con las medidas internas (mm). Devuelve PNG (dataURL). No se guarda: se rehace con las medidas.
-function dibujoCase(l, a, h, e){
+function dibujoCase2d(l, a, h, e){
   e = e || {}; l = +l || 0; a = +a || 0; h = +h || 0; if (!(l && a && h)) return '';
   const R = reglas(), w1 = (+R.espesorPanel || 0) + (+R.espesorEspuma || 0);
   const key = JSON.stringify([l, a, h, e.altoTapa, e.peso, e.color, e.puertas, w1, R.ruedasPesoKg, R.ruedas, R.cierresHasta, R.cierresChico, R.cierresGrande]);
@@ -3199,11 +3201,171 @@ function dibujoCase(l, a, h, e){
   c.fillText(`Imagen referencial · medidas internas ${fmtN(l, 0)} × ${fmtN(a, 0)} × ${fmtN(h, 0)} mm · ${colorCase(e.color)}`, 24, HC - 22);
   return (_dibCache[key] = cv.toDataURL('image/png'));
 }
+/* ---------- dibujo 3D del case (three.js, se carga solo cuando hace falta) ----------
+   dibujoCase() sigue siendo sincrónico: si el render 3D ya está listo lo devuelve; si no, lo pide en segundo plano
+   y mientras tanto devuelve el dibujo 2D. Cuando el 3D termina se vuelve a dibujar la pantalla. Para el PDF se usa
+   dibujoCaseAsync(), que espera el 3D. Si el equipo no soporta WebGL o la librería no carga, queda el dibujo 2D. */
+const FORMAS_CASE = {caja:'Caja (tapa arriba)', maleta:'Maleta', flight:'Flight case con ruedas', rack:'Rack 19"', keyboard:'Keyboard case'};
+const formaCase = e => { e = e || {}; if (FORMAS_CASE[e.forma]) return e.forma; return ({maletin:'maleta', rack_19:'rack'})[e.tipoCase] || 'caja'; };
+const _dib3d = {}, _dib3dPend = {}; let _three = null, _threeFalla = false, _gl = null;
+function cargarThree(){
+  if (!_three) _three = Promise.all([import('three'), import('three/addons/environments/RoomEnvironment.js')])
+    .then(([T, R]) => ({T, RoomEnvironment: R.RoomEnvironment})).catch(e => { _threeFalla = true; throw e; });
+  return _three;
+}
+function claveDib(l, a, h, e){ const R = reglas(); e = e || {};
+  return JSON.stringify([l, a, h, e.altoTapa, e.peso, colorCase(e.color), e.puertas, formaCase(e), R.espesorPanel, R.espesorEspuma, R.ruedasPesoKg, R.ruedas, R.cierresHasta, R.cierresChico, R.cierresGrande]); }
+function dibujoCase(l, a, h, e){
+  l = +l || 0; a = +a || 0; h = +h || 0; if (!(l && a && h)) return '';
+  const key = claveDib(l, a, h, e); if (_dib3d[key]) return _dib3d[key];
+  if (!_threeFalla && !_dib3dPend[key]) _dib3dPend[key] = render3dCase(l, a, h, e || {}).then(src => { _dib3d[key] = src; refrescarDibujos(); return src; })
+    .catch(err => { console.warn('Dibujo 3D no disponible, queda el 2D:', err); _threeFalla = true; return dibujoCase2d(l, a, h, e); });
+  return dibujoCase2d(l, a, h, e);
+}
+async function dibujoCaseAsync(l, a, h, e){
+  l = +l || 0; a = +a || 0; h = +h || 0; if (!(l && a && h)) return '';
+  const key = claveDib(l, a, h, e); if (_dib3d[key]) return _dib3d[key];
+  dibujoCase(l, a, h, e); try { return (await _dib3dPend[key]) || dibujoCase2d(l, a, h, e); } catch(err) { return dibujoCase2d(l, a, h, e); }
+}
+let _refDib = null;
+function refrescarDibujos(){ clearTimeout(_refDib); _refDib = setTimeout(() => {
+  if (document.querySelector('.dlg-ov')) return; // no tocar la pantalla con un diálogo abierto
+  const v = $('#view'); if (v) v.dataset.sig = ''; render(); if (S.otId && typeof dibujarOT === 'function' && S.route === 'ot') dibujarOT(); }, 120); }
+async function render3dCase(l, a, h, e){
+  const {T, RoomEnvironment} = await cargarThree();
+  const R = reglas(), w1 = (+R.espesorPanel || 0) + (+R.espesorEspuma || 0), forma = formaCase(e), col = COLORES_CASE[colorCase(e.color)];
+  const L = l + 2 * w1, A = a + 2 * w1, H = h + 2 * w1, s = 1 / 1000;
+  const W = 1200, HC = 820;
+  if (!_gl) { _gl = new T.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); _gl.setPixelRatio(1); _gl.toneMapping = T.ACESFilmicToneMapping; _gl.toneMappingExposure = 1.05; _gl.shadowMap.enabled = true; _gl.shadowMap.type = T.PCFSoftShadowMap; }
+  const r = _gl; r.setSize(W, HC, false);
+  const scene = new T.Scene(); scene.background = new T.Color('#ffffff');
+  const pm = new T.PMREMGenerator(r); const envRT = pm.fromScene(new RoomEnvironment(), 0.04); scene.environment = envRT.texture;
+  const g = new T.Group(); scene.add(g); const basura = [];
+  // materiales
+  const tx = document.createElement('canvas'); tx.width = tx.height = 256; const tc = tx.getContext('2d'); tc.fillStyle = col[0]; tc.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 9000; i++) { tc.fillStyle = Math.random() < .5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.09)'; tc.fillRect(Math.random() * 256, Math.random() * 256, 1.5, 1.5); }
+  const tex = new T.CanvasTexture(tx); tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.repeat.set(Math.max(1, L / 160), Math.max(1, H / 160)); tex.colorSpace = T.SRGBColorSpace;
+  const M = {panel: new T.MeshStandardMaterial({map:tex, roughness:0.55, metalness:0.05, bumpMap:tex, bumpScale:0.4}),
+    alu: new T.MeshStandardMaterial({color:'#d9dce0', metalness:1, roughness:0.28}), aluO: new T.MeshStandardMaterial({color:'#a9adb3', metalness:1, roughness:0.35}),
+    cromo: new T.MeshStandardMaterial({color:'#f2f3f5', metalness:1, roughness:0.12}), negro: new T.MeshStandardMaterial({color:'#141414', roughness:0.65}),
+    goma: new T.MeshStandardMaterial({color:'#1c1c1c', roughness:0.9}), gris: new T.MeshStandardMaterial({color:'#5a5d62', metalness:0.6, roughness:0.4})};
+  const malla = (geo, m, x, y, z, padre) => { const o = new T.Mesh(geo, m); o.position.set(x * s, y * s, z * s); o.castShadow = o.receiveShadow = true; (padre || g).add(o); basura.push(geo); return o; };
+  const caja = (w, hh, d, m, x, y, z, padre) => malla(new T.BoxGeometry(w * s, hh * s, d * s), m, x, y, z, padre);
+  const cil = (rad, lar, m, x, y, z, rot, padre, seg) => { const o = malla(new T.CylinderGeometry(rad * s, rad * s, lar * s, seg || 24), m, x, y, z, padre); if (rot) o.rotation.set(rot[0], rot[1], rot[2]); return o; };
+  // ruedas (flight case siempre; el resto según el peso, como en las reglas)
+  const conRuedas = forma === 'flight' || ((+e.peso || 0) >= (+R.ruedasPesoKg || Infinity) && +R.ruedas > 0);
+  const yb = conRuedas ? 95 : 0; // altura de ruedas + base
+  // cuerpo y perfiles L en las 12 aristas
+  caja(L, H, A, M.panel, 0, yb + H / 2, 0);
+  const t = 22, ep = 3;
+  [-1, 1].forEach(sy => [-1, 1].forEach(sz => { const y = yb + H / 2 + sy * H / 2, z = sz * A / 2; caja(L, ep, t, M.alu, 0, y + sy * ep / 2, z - sz * t / 2); caja(L, t, ep, M.alu, 0, y - sy * t / 2, z + sz * ep / 2); }));
+  [-1, 1].forEach(sx => [-1, 1].forEach(sz => { const x = sx * L / 2, z = sz * A / 2; caja(ep, H, t, M.alu, x + sx * ep / 2, yb + H / 2, z - sz * t / 2); caja(t, H, ep, M.alu, x - sx * t / 2, yb + H / 2, z + sz * ep / 2); }));
+  [-1, 1].forEach(sx => [-1, 1].forEach(sy => { const x = sx * L / 2, y = yb + H / 2 + sy * H / 2; caja(ep, t, A, M.alu, x + sx * ep / 2, y - sy * t / 2, 0); caja(t, ep, A, M.alu, x - sx * t / 2, y + sy * ep / 2, 0); }));
+  const bola = new T.SphereGeometry(17 * s, 32, 16); basura.push(bola);
+  [-1, 1].forEach(sx => [0, 1].forEach(sy => [-1, 1].forEach(sz => { const o = new T.Mesh(bola, M.cromo); o.position.set(sx * (L / 2 + 2) * s, (yb + (sy ? H + 2 : -2)) * s, sz * (A / 2 + 2) * s); o.castShadow = true; g.add(o); })));
+  // anillo de cierre (perfil M) alrededor del case: eje 'y' (tapa arriba/abajo) o 'z' (tapa al frente/atrás)
+  const anillo = (eje, pos) => {
+    if (eje === 'y') { const y = yb + pos; caja(L + 2 * ep, 14, A + 2 * ep, M.aluO, 0, y, 0); caja(L + 2 * ep + 1, 3, A + 2 * ep + 1, M.cromo, 0, y + 4, 0); }
+    else { caja(L + 2 * ep, H + 2 * ep, 14, M.aluO, 0, yb + H / 2, pos); caja(L + 2 * ep + 1, H + 2 * ep + 1, 3, M.cromo, 0, yb + H / 2, pos + 4); }
+  };
+  // herrajes armados en coordenadas de la cara (x derecha, y arriba, z hacia afuera) y ubicados sobre una cara
+  const enCara = (cara, u, v, armar) => { const q = new T.Group(); armar(q);
+    if (cara === 'frente') { q.position.set(u * s, (yb + v) * s, (A / 2 + 2) * s); }
+    else if (cara === 'der') { q.position.set((L / 2 + 2) * s, (yb + v) * s, -u * s); q.rotation.y = Math.PI / 2; }
+    else if (cara === 'izq') { q.position.set((-L / 2 - 2) * s, (yb + v) * s, u * s); q.rotation.y = -Math.PI / 2; }
+    else if (cara === 'arriba') { q.position.set(u * s, (yb + H + 2) * s, -v * s); q.rotation.x = -Math.PI / 2; }
+    g.add(q); return q; };
+  const mariposa = q => { caja(70, 58, 4, M.alu, 0, 0, 2, q); caja(56, 6, 6, M.cromo, 0, 6, 5, q); caja(8, 22, 4, M.aluO, 0, 22, 6, q); cil(15, 5, M.cromo, 0, -12, 8, [Math.PI / 2, 0, 0], q, 6); };
+  const manijaEmp = q => { caja(150, 74, 4, M.aluO, 0, 0, 2, q); caja(122, 50, 5, M.negro, 0, 0, 3, q); cil(5, 112, M.cromo, 0, 14, 7, [0, 0, Math.PI / 2], q); };
+  const manijaBarra = q => { caja(26, 30, 22, M.aluO, -70, 0, 11, q); caja(26, 30, 22, M.aluO, 70, 0, 11, q); cil(13, 150, M.goma, 0, 0, 38, [0, 0, Math.PI / 2], q); caja(150, 12, 26, M.goma, 0, 0, 28, q); };
+  const placa = q => { const pc = document.createElement('canvas'); pc.width = 512; pc.height = 200; const p2 = pc.getContext('2d');
+    const gr = p2.createLinearGradient(0, 0, 512, 200); gr.addColorStop(0, '#f4f5f6'); gr.addColorStop(.5, '#c9ccd0'); gr.addColorStop(1, '#eceef0'); p2.fillStyle = gr; p2.fillRect(0, 0, 512, 200);
+    p2.strokeStyle = '#8b8f95'; p2.lineWidth = 8; p2.strokeRect(4, 4, 504, 192); p2.textAlign = 'center';
+    p2.fillStyle = '#d42a2a'; p2.font = '900 108px Helvetica, Arial, sans-serif'; p2.fillText('LFL', 256, 120); p2.fillStyle = '#1b1b1b'; p2.font = '700 42px Helvetica, Arial, sans-serif'; p2.fillText('HARDCASE', 256, 172);
+    const pt = new T.CanvasTexture(pc); pt.colorSpace = T.SRGBColorSpace; const geo = new T.BoxGeometry(120 * s, 47 * s, 2 * s); basura.push(geo);
+    const o = new T.Mesh(geo, [M.aluO, M.aluO, M.aluO, M.aluO, new T.MeshStandardMaterial({map:pt, metalness:0.5, roughness:0.35}), M.aluO]); o.position.z = 1 * s; q.add(o); };
+  const nCierres = Math.min(4, Math.max(1, L <= +R.cierresHasta ? +R.cierresChico || 2 : +R.cierresGrande || 3));
+  const repartir = (n, ancho) => Array.from({length:n}, (_, i) => -ancho / 2 + ancho * (i + 1) / (n + 1));
+  const tapaMm = (+e.altoTapa > 0 ? +e.altoTapa + w1 : 0);
+  // forma del case
+  if (forma === 'caja' || forma === 'keyboard') {
+    const yT = H - Math.min(H * 0.45, tapaMm || Math.min(150, H * (forma === 'keyboard' ? 0.4 : 0.27)));
+    anillo('y', yT); if (+e.puertas >= 2) anillo('y', H - yT);
+    repartir(forma === 'keyboard' ? Math.max(3, nCierres) : nCierres, L).forEach(x => enCara('frente', x, yT, mariposa));
+    if (forma === 'caja') { enCara('der', 0, H * 0.55, manijaEmp); enCara('izq', 0, H * 0.55, manijaEmp); }
+    else { enCara('arriba', 0, -A * 0.22, manijaBarra); enCara('der', 0, H * 0.45, q => caja(60, 40, 4, M.aluO, 0, 0, 2, q)); }
+    enCara('frente', L / 2 - 110, Math.max(70, (yT - 40) / 2), placa);
+  } else if (forma === 'maleta') {
+    const zT = A / 2 - Math.min(A * 0.45, tapaMm || A * 0.42);
+    anillo('z', zT); repartir(2, L * 0.75).forEach(x => enCara('arriba', x, zT, mariposa)); enCara('arriba', 0, zT - 34, manijaBarra);
+    enCara('frente', L / 2 - 110, H - 90, placa);
+  } else if (forma === 'flight') {
+    const yT = Math.min(H * 0.3, tapaMm || Math.max(110, H * 0.16));
+    anillo('y', yT); [-1, 1].forEach(sx => enCara('frente', sx * L * 0.3, yT, mariposa)); enCara('der', -A * 0.2, yT, mariposa); enCara('der', A * 0.2, yT, mariposa);
+    enCara('der', 0, H * 0.72, manijaEmp); enCara('izq', 0, H * 0.72, manijaEmp); enCara('frente', L / 2 - 110, H - 90, placa);
+  } else if (forma === 'rack') {
+    const dz = Math.min(A * 0.3, tapaMm || Math.max(90, A * 0.18)); anillo('z', A / 2 - dz); anillo('z', -A / 2 + dz);
+    [A / 2 - dz, -A / 2 + dz].forEach(z => enCara('der', -z, H * 0.5, mariposa));
+    enCara('der', 0, H * 0.5, manijaEmp); enCara('izq', 0, H * 0.5, manijaEmp);
+    // riel con agujeros (unidades de rack) visible junto a la tapa delantera
+    enCara('der', -(A / 2 - dz) + 26, H / 2, q => { caja(14, H - 40, 3, M.gris, 0, 0, 2, q); for (let y = -H / 2 + 34; y < H / 2 - 30; y += 44.45 / 2) cil(3, 4, M.negro, 0, y, 4, [Math.PI / 2, 0, 0], q, 8); });
+    enCara('frente', L / 2 - 110, H - 80, placa);
+  }
+  if (conRuedas) { // base con 4 ruedas giratorias
+    caja(L - 20, 18, A - 20, M.negro, 0, yb - 9, 0);
+    [-1, 1].forEach(sx => [-1, 1].forEach(sz => { const x = sx * (L / 2 - 60), z = sz * (A / 2 - 60);
+      caja(56, 10, 56, M.alu, x, yb - 23, z); caja(10, 40, 34, M.alu, x - 18, yb - 48, z); caja(10, 40, 34, M.alu, x + 18, yb - 48, z);
+      cil(36, 28, M.goma, x, 38, z, [0, 0, Math.PI / 2]); cil(18, 30, M.alu, x, 38, z, [0, 0, Math.PI / 2]); }));
+  }
+  // piso, luces y cámara
+  const pisoGeo = new T.PlaneGeometry(20, 20); basura.push(pisoGeo); const piso = new T.Mesh(pisoGeo, new T.ShadowMaterial({opacity:0.16})); piso.rotation.x = -Math.PI / 2; piso.receiveShadow = true; scene.add(piso);
+  const Rm = Math.max(L, A, H + yb) * s;
+  const sol = new T.DirectionalLight('#ffffff', 2.2); sol.position.set(-Rm * 1.5, Rm * 3, Rm * 2); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); sol.shadow.radius = 6;
+  Object.assign(sol.shadow.camera, {left:-Rm * 1.6, right:Rm * 1.6, top:Rm * 1.6, bottom:-Rm * 1.6, near:0.01, far:Rm * 10}); scene.add(sol); scene.add(new T.AmbientLight('#ffffff', 0.35));
+  const cam = new T.PerspectiveCamera(26, W / HC, 0.01, 100); const cy = (yb + H) * s * 0.45;
+  cam.position.set(Rm * 1.75, cy + Rm * 1.25, Rm * 2.7); cam.lookAt(0, cy, 0); cam.updateMatrixWorld();
+  // encuadre: acerca/aleja la cámara hasta que el case ocupe ~78% del ancho o alto
+  const bb = new T.Box3().setFromObject(g), esq = [];
+  [bb.min.x, bb.max.x].forEach(x => [bb.min.y, bb.max.y].forEach(y => [bb.min.z, bb.max.z].forEach(z => esq.push(new T.Vector3(x, y, z)))));
+  const tam = () => { let x0 = 1, x1 = -1, y0 = 1, y1 = -1; esq.forEach(p => { const q = p.clone().project(cam); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }); return {x0, x1, y0, y1}; };
+  const objetivo = new T.Vector3(0, cy, 0);
+  for (let i = 0; i < 8; i++) { // acerca/aleja y desplaza (pan) hasta centrar el case ocupando ~74% del cuadro
+    const b = tam(), f = Math.max((b.x1 - b.x0) / 2, (b.y1 - b.y0) / 2) / 0.74;
+    const dir = cam.position.clone().sub(objetivo).multiplyScalar(f); cam.position.copy(objetivo.clone().add(dir)); cam.updateMatrixWorld();
+    const b2 = tam(), cx = (b2.x0 + b2.x1) / 2, cyy = (b2.y0 + b2.y1) / 2, dist = cam.position.distanceTo(objetivo);
+    const alto = 2 * dist * Math.tan(cam.fov * Math.PI / 360), ancho = alto * cam.aspect;
+    const der = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), arr = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const mov = der.multiplyScalar(cx * ancho / 2).add(arr.multiplyScalar((cyy - 0.04) * alto / 2)); cam.position.add(mov); objetivo.add(mov); cam.lookAt(objetivo); cam.updateMatrixWorld(); }
+  r.render(scene, cam);
+  // composición final: render + cotas (medidas internas) + leyenda
+  const out = document.createElement('canvas'); out.width = W; out.height = HC; const c = out.getContext('2d'); c.drawImage(r.domElement, 0, 0);
+  const pt = (x, y, z) => { const v = new T.Vector3(x * s, y * s, z * s).project(cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * HC]; };
+  const cota = (p1, p2, txt, off) => { const dx = p2[0] - p1[0], dy = p2[1] - p1[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n * off, ny = dx / n * off;
+    const a1 = [p1[0] + nx, p1[1] + ny], a2 = [p2[0] + nx, p2[1] + ny]; c.strokeStyle = '#8a8a8a'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(a1[0], a1[1]); c.lineTo(a2[0], a2[1]); c.stroke();
+    [a1, a2].forEach(p => { c.beginPath(); c.moveTo(p[0] - nx / off * 8, p[1] - ny / off * 8); c.lineTo(p[0] + nx / off * 8, p[1] + ny / off * 8); c.stroke(); });
+    c.save(); c.translate((a1[0] + a2[0]) / 2, (a1[1] + a2[1]) / 2); let an = Math.atan2(dy, dx); if (an > Math.PI / 2) an -= Math.PI; if (an < -Math.PI / 2) an += Math.PI; c.rotate(an);
+    c.font = 'bold 24px Helvetica, Arial, sans-serif'; const tw = c.measureText(txt).width + 14; c.fillStyle = 'rgba(255,255,255,.92)'; c.fillRect(-tw / 2, -15, tw, 30); c.fillStyle = '#333'; c.textAlign = 'center'; c.fillText(txt, 0, 8); c.restore(); };
+  const y0 = conRuedas ? 0 : 0;
+  cota(pt(-L / 2, y0, A / 2), pt(L / 2, y0, A / 2), `${fmtN(l, 0)} mm`, 34);
+  cota(pt(-L / 2, yb + H, A / 2), pt(-L / 2, yb, A / 2), `${fmtN(h, 0)} mm`, 34);
+  cota(pt(L / 2, y0, A / 2), pt(L / 2, y0, -A / 2), `${fmtN(a, 0)} mm`, 34);
+  c.font = '20px Helvetica, Arial, sans-serif'; c.fillStyle = '#888'; c.textAlign = 'left';
+  c.fillText(`Imagen referencial · ${FORMAS_CASE[forma]} · medidas internas ${fmtN(l, 0)} × ${fmtN(a, 0)} × ${fmtN(h, 0)} mm · ${colorCase(e.color)}`, 24, HC - 22);
+  const src = out.toDataURL('image/png');
+  basura.forEach(x => x.dispose()); Object.values(M).forEach(m => m.dispose()); tex.dispose(); envRT.dispose(); pm.dispose();
+  return src;
+}
 // Qué imagen lleva un renglón: imagen subida, dibujo automático (cases a medida con medidas) o ninguna.
 function disenoDe(it, espec, dims){
   const d = it.diseno || {}; if (d.modo === 'ninguno') return '';
   if (d.modo === 'imagen' && d.img) return d.img;
   const m = dims || it.dims || {}; if ((it.tipo === 'medida' || it.tipo === 'a_medida' || d.modo === 'auto') && m.l && m.a && m.h) return dibujoCase(m.l, m.a, m.h, espec || it.espec);
+  return '';
+}
+async function disenoDeAsync(it, espec, dims){
+  const d = it.diseno || {}; if (d.modo === 'ninguno') return '';
+  if (d.modo === 'imagen' && d.img) return d.img;
+  const m = dims || it.dims || {}; if ((it.tipo === 'medida' || it.tipo === 'a_medida' || d.modo === 'auto') && m.l && m.a && m.h) return dibujoCaseAsync(m.l, m.a, m.h, espec || it.espec);
   return '';
 }
 function achicarImagen(file, max, q){ return new Promise((ok, mal) => { const url = URL.createObjectURL(file), im = new Image();
@@ -3531,6 +3693,7 @@ function dibujarOT(){
         <label class="f">Medidas internas (mm)<input class="in" disabled value="${e.l || '?'} × ${e.a || '?'} × ${e.h || '?'}"></label>
         <label class="f">Alto de tapa (mm)<input class="in r" type="number" ${editable ? '' : 'disabled'} value="${esc(e.altoTapa || '')}" onchange="guardarEspec('altoTapa',+this.value)"></label>
         <label class="f">Peso contenido (kg)<input class="in r" type="number" ${editable ? '' : 'disabled'} value="${esc(e.peso || '')}" onchange="guardarEspec('peso',+this.value)"></label></div>
+      <div class="grid4" style="gap:10px;margin-top:10px"><label class="f">Forma del dibujo<select class="in" ${editable ? '' : 'disabled'} onchange="guardarEspec('forma',this.value)">${Object.entries(FORMAS_CASE).map(([k,n]) => `<option value="${k}" ${formaCase(e)===k?'selected':''}>${n}</option>`).join('')}</select></label></div>
       <div class="grid3" style="gap:10px;margin-top:10px">
         <label class="f">Color / revestimiento<input class="in" ${editable ? '' : 'disabled'} value="${esc(e.color || '')}" onchange="guardarEspec('color',this.value)"></label>
         <label class="f">Logo / rotulado<input class="in" ${editable ? '' : 'disabled'} value="${esc(e.logo || '')}" placeholder="Vacío = sin logo" onchange="guardarEspec('logo',this.value)"></label>
@@ -3874,7 +4037,8 @@ async function pdfPresupuesto(id, compartir){
   if (ver.notas) cond.unshift(ver.notas);
   if (cond.length) { y = pdfBloque(doc, 16, y, W - 32, 'Observaciones', cond, true) + 2; }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text('Precios en guaraníes. Medidas en milímetros.', 16, y + 2); y += 12;
-  y = await pdfDisenos(doc, y, (ver.items || []).map((it, i) => ({titulo:`${i + 1}. ${it.codigo === 'A medida' ? (it.nombre || 'Case a medida') : (it.codigo || '') + ' – ' + (it.nombre || '')}${it.medidas ? ' (' + it.medidas + ')' : ''}`, src:disenoDe(it)})));
+  const srcDis = await Promise.all((ver.items || []).map(it => disenoDeAsync(it)));
+  y = await pdfDisenos(doc, y, (ver.items || []).map((it, i) => ({titulo:`${i + 1}. ${it.codigo === 'A medida' ? (it.nombre || 'Case a medida') : (it.codigo || '') + ' – ' + (it.nombre || '')}${it.medidas ? ' (' + it.medidas + ')' : ''}`, src:srcDis[i]})));
   pdfFirmas(doc, y, ['Aceptación del cliente']);
   if (['solicitud', 'elaboracion', 'pendiente'].includes(p.estado)) pdfMarcaAgua(doc, 'BORRADOR');
   pdfPie(doc, `${empresa().nombre} · Presupuesto ${num}`);
