@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Leer cotizaciones
-        run: python3 scripts/cotizacion_chaco.py
+        run: python3 scripts/cotizacion_chaco.py --salida out/cotizaciones.json && cat out/cotizaciones.json
       - name: Guardar páginas descargadas para revisar
         if: always()
         uses: actions/upload-artifact@v4

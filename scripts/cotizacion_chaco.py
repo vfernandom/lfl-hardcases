@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Prueba: lee las cotizaciones de Cambios Chaco (dólar y real, compra y venta).
+"""Lee las cotizaciones de Cambios Chaco (dólar y real, compra y venta).
 
-No escribe en ninguna base de datos: solo imprime lo que encontró, para validar que la
-lectura automática funciona antes de implementarla en LFL Gestión.
+Uso:
+  python3 scripts/cotizacion_chaco.py                 -> solo imprime lo que encontró (prueba)
+  python3 scripts/cotizacion_chaco.py --salida RUTA   -> además arma el JSON que usa LFL Gestión
+      (toma el historial publicado en gestion.lflhardcase.com.py/datos/cotizaciones.json y le suma
+       la cotización nueva). Si no logra leer dólar y real, termina con error y no escribe nada.
 Usa solo la biblioteca estándar de Python.
 """
+import os
 import html
 import json
 import re
@@ -58,6 +62,39 @@ def extraer(h):
     return res, act, plano
 
 
+PUBLICADO = "https://gestion.lflhardcase.com.py/datos/cotizaciones.json"
+
+
+def armar_json(salida, ruta):
+    """Toma la primera fuente con dólar y real y arma {actual, historial}."""
+    actual = None
+    for nombre in ("widget", "inicio"):
+        f = salida["fuentes"].get(nombre) or {}
+        cz = f.get("cotizaciones") or {}
+        if "USD" in cz and "BRL" in cz:
+            actual = {"fuente": "Cambios Chaco", "url": f["url"], "actualizacion": f.get("actualizacion") or "",
+                      "consultado": salida["consultado"],
+                      "USD": {"compra": cz["USD"]["compra"], "venta": cz["USD"]["venta"]},
+                      "BRL": {"compra": cz["BRL"]["compra"], "venta": cz["BRL"]["venta"]}}
+            break
+    if not actual:
+        return False
+    hist = []
+    try:
+        _, txt = bajar(PUBLICADO + "?t=" + salida["consultado"].replace(" ", "_"))
+        hist = json.loads(txt).get("historial") or []
+    except Exception as e:  # noqa: BLE001  (primera vez o sitio sin el archivo)
+        print(f"Sin historial previo ({type(e).__name__}); se empieza uno nuevo.")
+    clave = lambda h: (h.get("actualizacion"), (h.get("USD") or {}).get("venta"), (h.get("BRL") or {}).get("venta"))
+    if not hist or clave(hist[0]) != clave(actual):
+        hist.insert(0, actual)
+    os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
+    with open(ruta, "w", encoding="utf-8") as fh:
+        json.dump({"actual": actual, "historial": hist[:120]}, fh, ensure_ascii=False, indent=1)
+    print(f"Escrito {ruta}: USD venta {actual['USD']['venta']} · BRL venta {actual['BRL']['venta']} · actualización {actual['actualizacion']}")
+    return True
+
+
 def main():
     py = timezone(timedelta(hours=-3))
     salida = {"consultado": datetime.now(py).strftime("%Y-%m-%d %H:%M"), "fuentes": {}}
@@ -65,7 +102,7 @@ def main():
     for nombre, url in FUENTES:
         try:
             st, h = bajar(url)
-            open(f"chaco_{nombre}.html", "w", encoding="utf-8").write(h)
+            open(os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), f"chaco_{nombre}.html"), "w", encoding="utf-8").write(h)
             res, act, plano = extraer(h)
             salida["fuentes"][nombre] = {"url": url, "http": st, "bytes": len(h), "actualizacion": act, "cotizaciones": res}
             if not res:
@@ -77,6 +114,9 @@ def main():
         except Exception as e:  # noqa: BLE001
             salida["fuentes"][nombre] = {"url": url, "error": f"{type(e).__name__}: {e}"}
     print(json.dumps(salida, ensure_ascii=False, indent=2))
+    if "--salida" in sys.argv:
+        ruta = sys.argv[sys.argv.index("--salida") + 1]
+        return 0 if armar_json(salida, ruta) else 1
     return 0 if ok else 1
 
 
