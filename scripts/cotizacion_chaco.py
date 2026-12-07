@@ -42,9 +42,9 @@ def texto_plano(h):
 def extraer(h):
     plano = texto_plano(h)
     res, act = {}, None
-    m = re.search(r"Última\s+Actualizaci[oó]n:?\s*\|?\s*([0-9/]+\s+[0-9:]+)", plano, re.I)
+    m = re.search(r"actualizaci[oó]n[^0-9]{0,40}([0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4})[^0-9]{0,20}([0-9]{1,2}:[0-9]{2})?", plano, re.I)
     if m:
-        act = m.group(1)
+        act = (m.group(1) + " " + (m.group(2) or "")).strip()
     for cod, nombres in MONEDAS.items():
         for n in nombres:
             # nombre de la moneda seguido de dos números (compra y venta) a pocas celdas de distancia
@@ -70,6 +70,9 @@ def main():
             salida["fuentes"][nombre] = {"url": url, "http": st, "bytes": len(h), "actualizacion": act, "cotizaciones": res}
             if not res:
                 salida["fuentes"][nombre]["muestra_texto"] = plano[:1500]
+            i = plano.lower().find("actualiz")
+            if i >= 0 and not act:
+                salida["fuentes"][nombre]["texto_actualizacion"] = plano[max(0, i - 80):i + 160]
             ok = ok or ("USD" in res and "BRL" in res)
         except Exception as e:  # noqa: BLE001
             salida["fuentes"][nombre] = {"url": url, "error": f"{type(e).__name__}: {e}"}
