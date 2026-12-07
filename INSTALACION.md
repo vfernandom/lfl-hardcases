@@ -190,6 +190,11 @@ La app envía presupuestos, recibos y constancias en PDF al WhatsApp del cliente
 - URL de devolución de llamada: `https://kkpaylrcbhdvlsykhjel.supabase.co/functions/v1/whatsapp`
 - Token de verificación: la misma palabra de `WA_VERIFY_TOKEN` → **Verificar y guardar** → suscribirse al campo **messages**.
 
+**Aviso al celular por Telegram (opcional, recomendado)**: cada mensaje que entra al WhatsApp de LFL llega también como aviso a Telegram, con link para responder desde la app.
+1. En Telegram, hablar con **@BotFather** → `/newbot` → nombre "Avisos LFL" → copiar el **token** que entrega. No compartirlo.
+2. Escribirle cualquier cosa al bot nuevo. Después, en Telegram, hablar con **@userinfobot** y copiar el número **Id** (es tu chat).
+3. Supabase → **Edge Functions → Secrets** → agregar `TG_TOKEN` = el token del paso 1 y `TG_CHAT_ID` = el Id del paso 2 (para avisar a varios socios, separar con coma; cada uno tiene que escribirle antes al bot).
+
 **D. En la app**: Configuración → Parámetros → **WhatsApp** → tildar *Activar WhatsApp*, revisar el nombre de la plantilla y (opcional) la respuesta automática → Guardar.
 
 **Prueba**: escribir desde un celular al número de LFL → tiene que aparecer en Ventas → WhatsApp (y la respuesta automática, si está cargada). Después enviar un presupuesto con *Enviar PDF por WhatsApp*.

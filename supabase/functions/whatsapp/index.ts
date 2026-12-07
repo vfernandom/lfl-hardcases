@@ -9,6 +9,8 @@
 //   WA_APP_SECRET    "Clave secreta de la app" (Configuración básica de la app de Meta)
 //   WA_VERIFY_TOKEN  una palabra cualquiera que también se carga en el webhook de Meta
 //   WA_GRAPH_VERSION opcional, por defecto v23.0
+//   TG_TOKEN         opcional: token del bot de Telegram que avisa los mensajes entrantes
+//   TG_CHAT_ID       opcional: chat de Telegram que recibe el aviso (varios separados por coma)
 // Se despliega SIN verificación de JWT (Meta no manda sesión): la función valida
 // la firma de Meta o la sesión del usuario según quién llama.
 // =====================================================================
@@ -83,6 +85,22 @@ async function leer(db: any, col: string, id: string) { const { data } = await d
 async function guardar(db: any, col: string, id: string, data: unknown) { const { error } = await db.from("docs").upsert({ col, id, data }, { onConflict: "col,id" }); if (error) throw new Fallo("Base de datos: " + error.message, 500); }
 async function params(db: any) { return (await leer(db, "config", "params")) || {}; }
 
+// Aviso por Telegram de cada mensaje entrante (opcional). Nunca frena la recepción.
+export function textoAviso(nombre: string, tel: string, texto: string): string {
+  const quien = nombre ? `${nombre} (+${tel})` : `+${tel}`;
+  return `💬 WhatsApp LFL · ${quien}\n${String(texto || "").slice(0, 300)}\n\nResponder: https://gestion.lflhardcase.com.py/#whatsapp`;
+}
+async function avisarTelegram(nombre: string, tel: string, texto: string) {
+  const token = env("TG_TOKEN"), chats = env("TG_CHAT_ID").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!token || !chats.length) return;
+  for (const chat_id of chats) {
+    try {
+      await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id, text: textoAviso(nombre, tel, texto), disable_web_page_preview: true }) });
+    } catch (_) { /* el aviso nunca frena la recepción */ }
+  }
+}
+
 async function registrarEntrante(db: any, value: any) {
   const P = await params(db);
   const nombres: Record<string, string> = {};
@@ -94,6 +112,7 @@ async function registrarEntrante(db: any, value: any) {
     const nuevaVentana = !chat.ultimoEntrante || (Date.parse(at) - Date.parse(chat.ultimoEntrante)) > 12 * 3600 * 1000;
     Object.assign(chat, { nombre: chat.nombre || nombres[m.from] || "", ultimo: at, ultimoEntrante: at, ultimoTexto: textoDeMensaje(m).slice(0, 140), noLeidos: (chat.noLeidos || 0) + 1 });
     await guardar(db, "wachats", chatId, chat);
+    await avisarTelegram(chat.nombre || "", tel, textoDeMensaje(m));
     const auto = String(P.waAutoRespuesta || "").trim();
     if (auto && P.waActivo && nuevaVentana) {
       try { const r = await enviar({ to: tel, type: "text", text: { body: auto } });
