@@ -11,6 +11,11 @@
 //   WA_GRAPH_VERSION opcional, por defecto v23.0
 //   TG_TOKEN         opcional: token del bot de Telegram que avisa los mensajes entrantes
 //   TG_CHAT_ID       opcional: chat de Telegram que recibe el aviso (varios separados por coma)
+//   STT_KEY          opcional: clave de Groq (console.groq.com) para transcribir los audios a texto.
+//                    Sin esta clave los audios se siguen viendo como "[Audio]".
+//   STT_URL          opcional, por defecto Groq: https://api.groq.com/openai/v1/audio/transcriptions
+//                    (cualquier servicio compatible con OpenAI, por ejemplo https://api.openai.com/v1/audio/transcriptions)
+//   STT_MODEL        opcional, por defecto whisper-large-v3-turbo (en OpenAI: gpt-4o-mini-transcribe)
 // Se despliega SIN verificación de JWT (Meta no manda sesión): la función valida
 // la firma de Meta o la sesión del usuario según quién llama.
 // =====================================================================
@@ -67,6 +72,34 @@ async function meta(path: string, init: RequestInit) {
   if (!r.ok) throw new Fallo("WhatsApp respondió: " + (j?.error?.error_user_msg || j?.error?.message || r.status), 502);
   return j;
 }
+// ---------- audios: descargar de Meta y transcribir (nada se guarda: solo el texto) ----------
+export function textoAudio(transcripcion: string | null, error = ""): string {
+  if (transcripcion !== null) return "🎤 " + (String(transcripcion).trim() || "(audio sin palabras)");
+  return "[Audio]" + (error ? " · no se pudo transcribir" : "");
+}
+async function transcribirAudio(mediaId: string, mime: string): Promise<string> {
+  const info = await meta(encodeURIComponent(mediaId), { method: "GET" });
+  const r = await fetch(info.url, { headers: { Authorization: `Bearer ${env("WA_TOKEN")}` } });
+  if (!r.ok) throw new Error("descarga " + r.status);
+  const audio = await r.blob();
+  if (audio.size > 24 * 1024 * 1024) throw new Error("audio demasiado largo");
+  const tipo = String(mime || info.mime_type || "audio/ogg").split(";")[0].trim();
+  const ext = tipo.includes("mpeg") ? "mp3" : tipo.includes("mp4") || tipo.includes("m4a") || tipo.includes("aac") ? "m4a" : tipo.includes("amr") ? "amr" : "ogg";
+  const fd = new FormData();
+  fd.append("file", new Blob([audio], { type: tipo }), "audio." + ext);
+  fd.append("model", env("STT_MODEL", "whisper-large-v3-turbo"));
+  fd.append("language", "es");
+  const t = await fetch(env("STT_URL", "https://api.groq.com/openai/v1/audio/transcriptions"), { method: "POST", headers: { Authorization: `Bearer ${env("STT_KEY")}` }, body: fd });
+  const j = await t.json().catch(() => ({}));
+  if (!t.ok) throw new Error("transcripción " + t.status + " " + (j?.error?.message || ""));
+  return String(j.text || "");
+}
+// Corre después de responder a Meta (si se puede), para no demorar el webhook.
+function enSegundoPlano(p: Promise<unknown>) {
+  const er = (globalThis as any).EdgeRuntime;
+  if (er?.waitUntil) er.waitUntil(p); else return p;
+}
+
 async function subirPDF(base64: string, nombre: string): Promise<string> {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   if (bytes.length > 15 * 1024 * 1024) throw new Fallo("El PDF supera el tamaño permitido.");
@@ -107,12 +140,26 @@ async function registrarEntrante(db: any, value: any) {
   (value.contacts || []).forEach((c: any) => nombres[c.wa_id] = c.profile?.name || "");
   for (const m of value.messages || []) {
     const tel = normTel(m.from); const chatId = "wa-" + tel; const at = new Date(Number(m.timestamp) * 1000 || Date.now()).toISOString();
-    await guardar(db, "wamsgs", "wm-" + m.id, { tel, dir: "in", tipo: m.type, texto: textoDeMensaje(m), waId: m.id, at });
+    const ctx = m.context?.id || null; // el cliente respondió citando un mensaje
+    const esAudio = m.type === "audio" && m.audio?.id && env("STT_KEY");
+    const msg: any = { tel, dir: "in", tipo: m.type, texto: esAudio ? "[Audio] · transcribiendo…" : textoDeMensaje(m), waId: m.id, at, ctx };
+    await guardar(db, "wamsgs", "wm-" + m.id, msg);
     const chat = (await leer(db, "wachats", chatId)) || { tel, creado: at, noLeidos: 0 };
     const nuevaVentana = !chat.ultimoEntrante || (Date.parse(at) - Date.parse(chat.ultimoEntrante)) > 12 * 3600 * 1000;
     Object.assign(chat, { nombre: chat.nombre || nombres[m.from] || "", ultimo: at, ultimoEntrante: at, ultimoTexto: textoDeMensaje(m).slice(0, 140), noLeidos: (chat.noLeidos || 0) + 1 });
     await guardar(db, "wachats", chatId, chat);
-    await avisarTelegram(chat.nombre || "", tel, textoDeMensaje(m));
+    if (esAudio) {
+      const nombre = chat.nombre || "";
+      await enSegundoPlano((async () => {
+        let texto: string;
+        try { texto = textoAudio(await transcribirAudio(m.audio.id, m.audio.mime_type)); }
+        catch (e) { console.error("audio", e); texto = textoAudio(null, String(e)); }
+        await guardar(db, "wamsgs", "wm-" + m.id, { ...msg, texto });
+        const c2 = await leer(db, "wachats", chatId);
+        if (c2 && c2.ultimo === at) { c2.ultimoTexto = texto.slice(0, 140); await guardar(db, "wachats", chatId, c2); }
+        await avisarTelegram(nombre, tel, texto);
+      })());
+    } else await avisarTelegram(chat.nombre || "", tel, textoDeMensaje(m));
     const auto = String(P.waAutoRespuesta || "").trim();
     if (auto && P.waActivo && nuevaVentana) {
       try { const r = await enviar({ to: tel, type: "text", text: { body: auto } });
@@ -169,8 +216,9 @@ Deno.serve(async (req) => {
     if (b.accion === "texto") {
       const texto = String(b.texto || "").trim(); if (!texto) throw new Fallo("Mensaje vacío.");
       if (!abierta) throw new Fallo("Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp solo permite enviar una plantilla aprobada (por ejemplo, un documento).");
-      r = await enviar({ to: tel, type: "text", text: { body: texto.slice(0, 4000) } });
-      registro = { tipo: "text", texto };
+      const ctx = /^wamid\.[\w=+/\-]{10,300}$/.test(String(b.responderA || "")) ? String(b.responderA) : null;
+      r = await enviar({ to: tel, type: "text", text: { body: texto.slice(0, 4000) }, ...(ctx ? { context: { message_id: ctx } } : {}) });
+      registro = { tipo: "text", texto, ctx };
     } else if (b.accion === "documento") {
       const nombre = String(b.nombreArchivo || "documento.pdf").replace(/[^\w.\-]/g, "_");
       const mediaId = await subirPDF(String(b.pdf || ""), nombre);

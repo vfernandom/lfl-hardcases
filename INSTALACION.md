@@ -195,6 +195,21 @@ La app envía presupuestos, recibos y constancias en PDF al WhatsApp del cliente
 2. Escribirle cualquier cosa al bot nuevo. Después, en Telegram, hablar con **@userinfobot** y copiar el número **Id** (es tu chat).
 3. Supabase → **Edge Functions → Secrets** → agregar `TG_TOKEN` = el token del paso 1 y `TG_CHAT_ID` = el Id del paso 2 (para avisar a varios socios, separar con coma; cada uno tiene que escribirle antes al bot).
 
+**Sumar a otro socio a los avisos de Telegram** (no hace falta tocar código):
+1. El socio abre Telegram, busca el bot "Avisos LFL" y le escribe cualquier cosa (sin esto el bot no le puede escribir).
+2. El socio habla con **@userinfobot** y le pasa a Fer el número **Id**.
+3. Supabase → **Edge Functions → Secrets** → editar `TG_CHAT_ID` y agregar el Id nuevo separado por coma, por ejemplo `111111111,222222222,333333333` → guardar. Desde el próximo mensaje le llegan los avisos.
+
+**Transcripción de audios (opcional, recomendado)**: los audios que mandan los clientes aparecen escritos en el chat (🎤 …) y en el aviso de Telegram. El audio no se guarda: el servidor lo baja de Meta, lo pasa a texto y guarda solo el texto.
+1. Crear cuenta en **console.groq.com** → **API Keys** → *Create API Key* → copiarla. No compartirla.
+2. Supabase → **Edge Functions → Secrets** → agregar `STT_KEY` = esa clave.
+3. Volver a desplegar la función `whatsapp` con el [index.ts](https://raw.githubusercontent.com/vfernandom/lfl-hardcases/main/supabase/functions/whatsapp/index.ts) actualizado.
+4. Prueba: mandar una nota de voz al número de LFL → primero se ve "[Audio] · transcribiendo…" y a los segundos el texto. Si dice "no se pudo transcribir", revisar en Supabase → Edge Functions → whatsapp → **Logs**.
+- Costo: Groq publica aprox. US$ 0,04 por hora de audio y cobra mínimo 10 segundos por audio; tiene plan gratuito con límites. Verificar en console.groq.com antes de activar.
+- La transcripción puede tener errores (nombres, medidas, números): ante la duda, confirmar con el cliente.
+
+**Responder citando un mensaje**: en el chat, cada mensaje tiene **↩ Responder**; lo que escribas le llega al cliente como respuesta a ese mensaje (igual que en WhatsApp). Requiere la función `whatsapp` actualizada.
+
 **D. En la app**: Configuración → Parámetros → **WhatsApp** → tildar *Activar WhatsApp*, revisar el nombre de la plantilla y (opcional) la respuesta automática → Guardar.
 
 **Prueba**: escribir desde un celular al número de LFL → tiene que aparecer en Ventas → WhatsApp (y la respuesta automática, si está cargada). Después enviar un presupuesto con *Enviar PDF por WhatsApp*.

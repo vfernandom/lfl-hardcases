@@ -528,7 +528,11 @@ function doRender(){
   else if (S.route === 'catalogo') v.innerHTML = viewCatalogo();
   else if (S.route === 'ot') v.innerHTML = viewOT();
   else if (S.route === 'stock') v.innerHTML = viewStock();
-  else if (S.route === 'whatsapp') v.innerHTML = viewWhatsApp();
+  else if (S.route === 'whatsapp') { // conserva posición de lectura, texto y foco al refrescar
+    const b0 = $('#wa-msgs'), st = b0 ? b0.scrollTop : 0, alFondo = b0 && b0.scrollHeight - b0.scrollTop - b0.clientHeight < 60, foco = document.activeElement && document.activeElement.id === 'wa-txt';
+    v.innerHTML = viewWhatsApp();
+    const b1 = $('#wa-msgs'); if (b1 && b0) b1.scrollTop = alFondo ? b1.scrollHeight : st;
+    if (foco) { const t = $('#wa-txt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } } }
   renderLayer();
   if (S.otId) dibujarOT();
   if (S.mode === 'supa' || S.mode === 'mem') { revisarAvisos(); if (!_pdfLib && _pdfAuto) { _pdfAuto = false; setTimeout(() => prepararPDF().catch(() => {}), 1500); } }
@@ -4320,7 +4324,11 @@ async function waEnviarPDF(doc, nombreArchivo, dest){
   else toast('No se pudo enviar: ' + ((r && r.error) || 'error desconocido'));
 }
 
-S.waSel = null; S.waQ = '';
+S.waSel = null; S.waQ = ''; S.waResp = null; S.waDraft = '';
+function waCita(waId){ const m = (S.wamsgs || []).find(x => x.waId === waId); return m ? {quien: m.dir === 'out' ? 'LFL' : waNombre((S.wachats || []).find(c => c.tel === m.tel) || {tel:m.tel}), texto: m.texto || ''} : {quien:'', texto:'(mensaje anterior)'}; }
+function waCitaHTML(waId, cerrar){ const c = waCita(waId);
+  return `<div style="border-left:3px solid #25d366;background:rgba(0,0,0,.05);border-radius:6px;padding:4px 8px;margin-bottom:4px;font-size:12px;display:flex;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0">${c.quien ? `<b style="color:#128c7e">${esc(c.quien)}</b><br>` : ''}<span class="muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(c.texto)}</span></div>${cerrar ? `<a href="#" onclick="S.waResp=null;render();return false" title="Cancelar respuesta" style="text-decoration:none;font-size:16px;line-height:1">✕</a>` : ''}</div>`; }
+function waResponder(waId){ S.waResp = waId; render(); requestAnimationFrame(() => { const t = $('#wa-txt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }); }
 function waChats(){ return (S.wachats || []).slice().sort((a,b) => String(b.ultimo || '').localeCompare(String(a.ultimo || ''))); }
 function waNombre(c){ const cli = (S.clientes || []).find(x => normTelWa(x.telefono) === c.tel); return (cli && cli.nombre) || c.nombre || '+' + c.tel; }
 function waVentanaAbierta(c){ return c && c.ultimoEntrante && (Date.now() - Date.parse(c.ultimoEntrante)) < 24 * 3600e3; }
@@ -4345,14 +4353,15 @@ function viewWhatsApp(){
       ${presCli.length ? `<div class="small" style="padding:6px 14px;border-bottom:1px solid var(--line)">Presupuestos: ${presCli.map(p => `<a href="#" onclick="go('presupuestos');openDetail('${esc(p.id)}');return false">${esc(p.numero)}</a> (${esc((EST[p.estado] || {}).n || p.estado)})`).join(' · ')}</div>` : ''}
       <div id="wa-msgs" style="flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:6px;background:#efeae2;max-height:60vh">
         ${M.map(m => `<div style="align-self:${m.dir === 'out' ? 'flex-end' : 'flex-start'};max-width:78%;background:${m.dir === 'out' ? '#d9fdd3' : '#fff'};border-radius:8px;padding:6px 10px;box-shadow:0 1px 1px rgba(0,0,0,.08)">
-          <div style="white-space:pre-wrap;font-size:14px">${esc(m.texto || '')}</div><div class="small muted" style="text-align:right;font-size:11px">${fDT(m.at)}${m.dir === 'out' && m.por ? ' · ' + esc(nm(m.por)) : m.auto ? ' · automática' : ''}${tick(m)}</div></div>`).join('')}
+          ${m.ctx ? waCitaHTML(m.ctx) : ''}<div style="white-space:pre-wrap;font-size:14px">${esc(m.texto || '')}</div><div class="small muted" style="text-align:right;font-size:11px">${abierta && m.waId && String(m.waId).startsWith('wamid.') ? `<a href="#" onclick="waResponder('${esc(m.waId)}');return false" style="float:left;text-decoration:none;color:#128c7e;font-weight:600;padding-right:10px">↩ Responder</a>` : ''}${fDT(m.at)}${m.dir === 'out' && m.por ? ' · ' + esc(nm(m.por)) : m.auto ? ' · automática' : ''}${tick(m)}</div></div>`).join('')}
       </div>
-      <div class="pad" style="border-top:1px solid var(--line);padding:10px">${abierta ? `<div class="row"><textarea class="in grow" id="wa-txt" rows="2" placeholder="Escribí una respuesta" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waEnviarTexto()}"></textarea><button class="btn pri" onclick="waEnviarTexto()">Enviar</button></div>`
+      <div class="pad" style="border-top:1px solid var(--line);padding:10px">${abierta ? `${S.waResp ? waCitaHTML(S.waResp, true) : ''}<div class="row"><textarea class="in grow" id="wa-txt" rows="2" placeholder="Escribí una respuesta" oninput="S.waDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waEnviarTexto()}">${esc(S.waDraft)}</textarea><button class="btn pri" onclick="waEnviarTexto()">Enviar</button></div>`
         : `<div class="small muted">Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no permite texto libre. Podés enviarle un PDF (presupuesto, recibo) que sale con la plantilla aprobada.</div>`}</div>`
       : '<div class="empty" style="margin:auto">Elegí una conversación.</div>'}</div>
   </div>`;
 }
 async function waAbrir(id){
+  if (S.waSel !== id) { S.waResp = null; S.waDraft = ''; }
   S.waSel = id; render(); const c = (S.wachats || []).find(x => x.id === id);
   requestAnimationFrame(() => { const b = $('#wa-msgs'); if (b) b.scrollTop = b.scrollHeight; });
   if (c && c.noLeidos) { const d = {...c}; delete d.id; d.noLeidos = 0; d.leidoPor = S.me; d.leidoAt = now(); try { await put('wachats', id, d); } catch(e) {} }
@@ -4360,8 +4369,8 @@ async function waAbrir(id){
 async function waEnviarTexto(){
   const c = (S.wachats || []).find(x => x.id === S.waSel); const t = $('#wa-txt'); if (!c || !t || !t.value.trim()) return;
   const texto = t.value.trim(); t.disabled = true;
-  const r = await llamarWA({accion:'texto', tel:c.tel, texto});
-  if (r && r.ok) { t.value = ''; toast('Enviado'); } else toast('No se pudo enviar: ' + ((r && r.error) || 'error'));
+  const r = await llamarWA({accion:'texto', tel:c.tel, texto, responderA:S.waResp || null});
+  if (r && r.ok) { t.value = ''; S.waDraft = ''; if (S.waResp) { S.waResp = null; render(); } toast('Enviado'); } else toast('No se pudo enviar: ' + ((r && r.error) || 'error'));
   t.disabled = false; requestAnimationFrame(() => { const b = $('#wa-msgs'); if (b) b.scrollTop = b.scrollHeight; });
 }
 function waCrearPresupuesto(){
