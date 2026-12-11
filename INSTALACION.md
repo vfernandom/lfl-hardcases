@@ -208,6 +208,8 @@ La app envía presupuestos, recibos y constancias en PDF al WhatsApp del cliente
 - Costo: Groq publica aprox. US$ 0,04 por hora de audio y cobra mínimo 10 segundos por audio; tiene plan gratuito con límites. Verificar en console.groq.com antes de activar.
 - La transcripción puede tener errores (nombres, medidas, números): ante la duda, confirmar con el cliente.
 
+**Fotos y PDF de clientes (comprobantes)**: las fotos (JPG, PNG, WEBP) y los PDF que mandan los clientes se guardan en un espacio privado de Supabase (Storage → `whatsapp`) y se ven en el chat; tocándolos se abren en grande. El botón **💳 Usar como comprobante de cobro** abre *Registrar cobro* con el archivo adjunto, y en Caja el movimiento muestra **📎 ver comprobante**. Instalación: SQL Editor → pegar [08_whatsapp_archivos.sql](https://raw.githubusercontent.com/vfernandom/lfl-hardcases/main/supabase/08_whatsapp_archivos.sql) → **Run**, y volver a desplegar la función `whatsapp`. Solo aplica a lo que llegue después de instalarlo.
+
 **Responder citando un mensaje**: en el chat, cada mensaje tiene **↩ Responder**; lo que escribas le llega al cliente como respuesta a ese mensaje (igual que en WhatsApp). Requiere la función `whatsapp` actualizada.
 
 **D. En la app**: Configuración → Parámetros → **WhatsApp** → tildar *Activar WhatsApp*, revisar el nombre de la plantilla y (opcional) la respuesta automática → Guardar.

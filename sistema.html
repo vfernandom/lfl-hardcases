@@ -535,6 +535,7 @@ function doRender(){
     if (foco) { const t = $('#wa-txt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } } }
   renderLayer();
   if (S.otId) dibujarOT();
+  if (S.route === 'whatsapp' || S.route === 'caja') waCargarArchivos().then(() => { const b = $('#wa-msgs'); if (b && S.route === 'whatsapp' && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; });
   if (S.mode === 'supa' || S.mode === 'mem') { revisarAvisos(); if (!_pdfLib && _pdfAuto) { _pdfAuto = false; setTimeout(() => prepararPDF().catch(() => {}), 1500); } }
 }
 function loadingOr(html){ return S.mode === 'loading' ? `<div class="card empty"><b>Cargando datos…</b>Conectando con la base compartida.</div>` : html; }
@@ -2155,7 +2156,7 @@ function cajaMovimientos(){
       ${L.map(m => { const anul = m.anulado ? 'style="opacity:.45;text-decoration:line-through"' : '';
         const det = m.tipo === 'egreso' ? `Pago ${esc(m.opId)} · ${esc(((S.ordenes||[]).find(o => o.id === m.opId) || {}).beneficiario || '')}` : m.tipo === 'transferencia' ? `Transferencia → ${esc(nf(m.fondoDestinoId))}` : `${esc(CAT_ING[m.categoria] || 'Ingreso')}${m.presupuestoId ? ' · ' + esc((S.presupuestos.find(p => p.id === m.presupuestoId) || {}).numero || '') : ''}`;
         const ing = m.tipo === 'ingreso' || (m.tipo === 'transferencia' && S.cj.fondo && m.fondoDestinoId === S.cj.fondo);
-        return `<tr ${anul}><td class="small">${fDate(m.fecha)}</td><td>${det}<div class="small muted">${esc(m.concepto || '')}${m.comprobante ? ' · Comp. ' + esc(m.comprobante) : ''}${m.anulado ? ' · ANULADO: ' + esc(m.motivoAnulacion || '') : ''}</div></td>
+        return `<tr ${anul}><td class="small">${fDate(m.fecha)}</td><td>${det}<div class="small muted">${esc(m.concepto || '')}${m.comprobante ? ' · Comp. ' + esc(m.comprobante) : ''}${m.adjunto && m.adjunto.path ? ` · <a data-wa-path="${esc(m.adjunto.path)}" target="_blank" rel="noopener">📎 ver comprobante</a>` : ''}${m.anulado ? ' · ANULADO: ' + esc(m.motivoAnulacion || '') : ''}</div></td>
           <td class="hide-m small">${esc(nf(m.fondoId))}${m.categoria === 'cobro' ? `<br><a href="#" onclick="pdfRecibo('${esc(m.id)}');return false">Recibo ${esc(m.numeroRecibo || '')}</a>` : ''}</td><td class="r num">${ing ? gs(m.monto) : ''}</td><td class="r num">${!ing ? gs(m.monto) : ''}</td>
           ${S.canAdmin ? `<td class="r" style="white-space:nowrap">${m.anulado ? '' : `<button class="btn sm ghost" onclick="anularMov('${esc(m.id)}')">Anular</button>`}${BTN_DEL(`eliminarMov('${esc(m.id)}')`, '')}</td>` : ''}</tr>`; }).join('')}
     </tbody></table>` : '<div class="empty"><b>Sin movimientos</b>Registrá un cobro, un ingreso o pagá una orden aprobada.</div>'}</div>`;
@@ -2207,22 +2208,24 @@ async function editarFondo(id){
   if (r) await put('fondos', id || 'f-' + uid(), {...(id ? (({id:_, ...x}) => x)(f) : {}), ...r, actualizado:now()});
 }
 const opcionesFondo = sel => (S.fondos || []).filter(f => f.activo !== false).map(f => `<option value="${f.id}" ${sel===f.id?'selected':''}>${esc(f.nombre)} · ${gs(fondoSaldo(f))}</option>`).join('');
-async function nuevoIngreso(cat, presId){
+async function nuevoIngreso(cat, presId, opts){
+  opts = opts || {};
   if (!(S.fondos || []).length) { toast('Primero creá una cuenta de dinero'); return; }
   const cxc = cobranzas().filter(c => c.saldo > 0);
   const ingCtas = planCuentas().filter(c => c.codigo.startsWith('4') && esImputable(c.codigo) && c.codigo !== CTA.ventas);
+  if (opts.adjunto) setTimeout(waCargarArchivos, 80);
   const r = await dialog(cat === 'cobro' ? 'Registrar cobro' : 'Registrar ingreso', `<div style="display:flex;flex-direction:column;gap:10px">
     <label class="f">Tipo<select class="in" id="in-cat" onchange="document.getElementById('in-cob').style.display=this.value==='cobro'?'':'none';document.getElementById('in-otr').style.display=this.value==='otro'?'':'none'">${Object.entries(CAT_ING).map(([k,n]) => `<option value="${k}" ${cat===k?'selected':''}>${n}</option>`).join('')}</select></label>
     <div id="in-cob" ${cat==='cobro'?'':'style="display:none"'}><label class="f">Venta que se cobra<select class="in" id="in-p"><option value="">— Elegir —</option>${cxc.map(c => `<option value="${esc(c.id)}" data-s="${c.saldo}" ${presId===c.id?'selected':''}>${esc(c.numero)} · ${esc(c.cliente)} · saldo ${gs(c.saldo)}</option>`).join('')}</select></label></div>
     <div id="in-otr" style="display:none"><label class="f">Cuenta de ingreso<select class="in" id="in-cta">${ingCtas.map(c => `<option value="${c.codigo}">${c.codigo} ${esc(c.nombre)}</option>`).join('')}</select></label></div>
     <div class="grid2"><label class="f">Monto ₲ *<input class="in r" type="number" id="in-m" value="${presId ? ((cxc.find(c => c.id === presId) || {}).saldo || '') : ''}"></label><label class="f">Fecha *<input class="in" type="date" id="in-f" value="${hoyISO()}"></label></div>
-    <div class="grid2"><label class="f">Entra en<select class="in" id="in-fo">${opcionesFondo()}</select></label><label class="f">Comprobante<input class="in" id="in-co" placeholder="Recibo, transferencia…"></label></div>
-    <label class="f">Concepto<input class="in" id="in-c"></label></div>`, 'Registrar', () => {
+    <div class="grid2"><label class="f">Entra en<select class="in" id="in-fo">${opcionesFondo()}</select></label><label class="f">Comprobante<input class="in" id="in-co" placeholder="Recibo, transferencia…" value="${esc(opts.comprobante || '')}"></label></div>
+    <label class="f">Concepto<input class="in" id="in-c"></label>${opts.adjunto ? `<div class="small">📎 Se adjunta el comprobante recibido por WhatsApp:</div>${waAdjHTML(opts.adjunto, true)}` : ''}</div>`, 'Registrar', () => {
       const c = $('#in-cat').value, m = Math.round(pf($('#in-m').value)), p = $('#in-p').value;
       if (!(m > 0)) { toast('Monto inválido'); return false; }
       if (c === 'cobro' && !p) { toast('Elegí la venta que se cobra'); return false; }
       return {tipo:'ingreso', categoria:c, ...(c === 'cobro' ? {numeroRecibo:siguienteRecibo()} : {}), presupuestoId: c === 'cobro' ? p : null, clienteId: c === 'cobro' ? ((S.presupuestos.find(x => x.id === p) || {}).cliente || {}).clienteId || null : null,
-        cuenta: c === 'otro' ? $('#in-cta').value : null, monto:m, fecha:$('#in-f').value, fondoId:$('#in-fo').value, comprobante:$('#in-co').value.trim(), concepto:$('#in-c').value.trim()}; });
+        cuenta: c === 'otro' ? $('#in-cta').value : null, monto:m, fecha:$('#in-f').value, fondoId:$('#in-fo').value, comprobante:$('#in-co').value.trim(), concepto:$('#in-c').value.trim(), ...(opts.adjunto ? {adjunto:opts.adjunto} : {})}; });
   if (!r) return;
   const mid = 'mv-' + uid();
   try { await put('movimientos', mid, {...r, por:S.me, at:now()}); } catch(e) { return; }
@@ -4328,6 +4331,34 @@ S.waSel = null; S.waQ = ''; S.waResp = null; S.waDraft = '';
 function waCita(waId){ const m = (S.wamsgs || []).find(x => x.waId === waId); return m ? {quien: m.dir === 'out' ? 'LFL' : waNombre((S.wachats || []).find(c => c.tel === m.tel) || {tel:m.tel}), texto: m.texto || ''} : {quien:'', texto:'(mensaje anterior)'}; }
 function waCitaHTML(waId, cerrar){ const c = waCita(waId);
   return `<div style="border-left:3px solid #25d366;background:rgba(0,0,0,.05);border-radius:6px;padding:4px 8px;margin-bottom:4px;font-size:12px;display:flex;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0">${c.quien ? `<b style="color:#128c7e">${esc(c.quien)}</b><br>` : ''}<span class="muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(c.texto)}</span></div>${cerrar ? `<a href="#" onclick="S.waResp=null;render();return false" title="Cancelar respuesta" style="text-decoration:none;font-size:16px;line-height:1">✕</a>` : ''}</div>`; }
+// Fotos y PDF de WhatsApp (espacio privado "whatsapp" de Supabase): links firmados de 1 h
+S.waUrls = {};
+function waAdjHTML(a, chico){
+  if (!a || !a.path) return '';
+  const p = esc(a.path);
+  if (String(a.mime).startsWith('image/')) return `<a data-wa-path="${p}" target="_blank" rel="noopener" style="display:block;margin-bottom:4px"><img data-wa-path="${p}" alt="Imagen" style="display:block;max-width:${chico ? 120 : 230}px;max-height:${chico ? 120 : 300}px;min-width:80px;min-height:60px;border-radius:6px;background:#ddd;object-fit:cover"></a>`;
+  return `<a data-wa-path="${p}" target="_blank" rel="noopener" style="display:inline-flex;gap:6px;align-items:center;margin-bottom:4px;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.05);text-decoration:none;color:inherit;font-size:13px">📄 <span style="text-decoration:underline">${esc(a.nombre || 'Documento.pdf')}</span></a>`;
+}
+function waTextoVisible(m){ // con archivo, se muestra solo el texto que escribió el cliente
+  const t = String(m.texto || ''); if (!m.archivo) return t;
+  if (m.tipo === 'document') { const i = t.indexOf(' · '); return i >= 0 ? t.slice(i + 3) : ''; }
+  return t.replace(/^\[Imagen\]\s*/, '');
+}
+async function waCargarArchivos(){
+  if (!S.sb || !S.sb.storage) return;
+  const els = [...document.querySelectorAll('[data-wa-path]')]; if (!els.length) return;
+  const faltan = [...new Set(els.map(e => e.dataset.waPath))].filter(p => !S.waUrls[p] || S.waUrls[p].vence < Date.now());
+  if (faltan.length) {
+    const { data } = await S.sb.storage.from('whatsapp').createSignedUrls(faltan, 3600).catch(() => ({data:null}));
+    (data || []).forEach(d => { if (d && d.signedUrl) S.waUrls[d.path] = {url:d.signedUrl, vence:Date.now() + 3300e3}; });
+  }
+  document.querySelectorAll('[data-wa-path]').forEach(e => { const u = S.waUrls[e.dataset.waPath]; if (!u) return; if (e.tagName === 'IMG') { if (e.src !== u.url) e.src = u.url; } else e.href = u.url; });
+}
+async function waUsarComprobante(id){
+  const m = (S.wamsgs || []).find(x => x.id === id); if (!m || !m.archivo) return;
+  const cand = cobranzas().filter(c => c.saldo > 0 && normTelWa(((S.presupuestos.find(p => p.id === c.id) || {}).cliente || {}).telefono) === m.tel);
+  await nuevoIngreso('cobro', cand.length === 1 ? cand[0].id : null, {adjunto:{...m.archivo, waMsg:m.id}, comprobante:'Transferencia (WhatsApp)'});
+}
 function waResponder(waId){ S.waResp = waId; render(); requestAnimationFrame(() => { const t = $('#wa-txt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }); }
 function waChats(){ return (S.wachats || []).slice().sort((a,b) => String(b.ultimo || '').localeCompare(String(a.ultimo || ''))); }
 function waNombre(c){ const cli = (S.clientes || []).find(x => normTelWa(x.telefono) === c.tel); return (cli && cli.nombre) || c.nombre || '+' + c.tel; }
@@ -4353,7 +4384,7 @@ function viewWhatsApp(){
       ${presCli.length ? `<div class="small" style="padding:6px 14px;border-bottom:1px solid var(--line)">Presupuestos: ${presCli.map(p => `<a href="#" onclick="go('presupuestos');openDetail('${esc(p.id)}');return false">${esc(p.numero)}</a> (${esc((EST[p.estado] || {}).n || p.estado)})`).join(' · ')}</div>` : ''}
       <div id="wa-msgs" style="flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:6px;background:#efeae2;max-height:60vh">
         ${M.map(m => `<div style="align-self:${m.dir === 'out' ? 'flex-end' : 'flex-start'};max-width:78%;background:${m.dir === 'out' ? '#d9fdd3' : '#fff'};border-radius:8px;padding:6px 10px;box-shadow:0 1px 1px rgba(0,0,0,.08)">
-          ${m.ctx ? waCitaHTML(m.ctx) : ''}<div style="white-space:pre-wrap;font-size:14px">${esc(m.texto || '')}</div><div class="small muted" style="text-align:right;font-size:11px">${abierta && m.waId && String(m.waId).startsWith('wamid.') ? `<a href="#" onclick="waResponder('${esc(m.waId)}');return false" style="float:left;text-decoration:none;color:#128c7e;font-weight:600;padding-right:10px">↩ Responder</a>` : ''}${fDT(m.at)}${m.dir === 'out' && m.por ? ' · ' + esc(nm(m.por)) : m.auto ? ' · automática' : ''}${tick(m)}</div></div>`).join('')}
+          ${m.ctx ? waCitaHTML(m.ctx) : ''}${m.archivo ? waAdjHTML(m.archivo) : ''}<div style="white-space:pre-wrap;font-size:14px">${esc(waTextoVisible(m))}${m.archivoError ? ' <span class="small muted">(no se pudo guardar el archivo)</span>' : ''}</div>${m.archivo && m.dir === 'in' && S.mode === 'supa' ? `<button class="btn sm" style="margin:4px 0" onclick="waUsarComprobante('${esc(m.id)}')">💳 Usar como comprobante de cobro</button>` : ''}<div class="small muted" style="text-align:right;font-size:11px">${abierta && m.waId && String(m.waId).startsWith('wamid.') ? `<a href="#" onclick="waResponder('${esc(m.waId)}');return false" style="float:left;text-decoration:none;color:#128c7e;font-weight:600;padding-right:10px">↩ Responder</a>` : ''}${fDT(m.at)}${m.dir === 'out' && m.por ? ' · ' + esc(nm(m.por)) : m.auto ? ' · automática' : ''}${tick(m)}</div></div>`).join('')}
       </div>
       <div class="pad" style="border-top:1px solid var(--line);padding:10px">${abierta ? `${S.waResp ? waCitaHTML(S.waResp, true) : ''}<div class="row"><textarea class="in grow" id="wa-txt" rows="2" placeholder="Escribí una respuesta" oninput="S.waDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waEnviarTexto()}">${esc(S.waDraft)}</textarea><button class="btn pri" onclick="waEnviarTexto()">Enviar</button></div>`
         : `<div class="small muted">Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no permite texto libre. Podés enviarle un PDF (presupuesto, recibo) que sale con la plantilla aprobada.</div>`}</div>`

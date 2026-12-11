@@ -78,12 +78,9 @@ export function textoAudio(transcripcion: string | null, error = ""): string {
   return "[Audio]" + (error ? " · no se pudo transcribir" : "");
 }
 async function transcribirAudio(mediaId: string, mime: string): Promise<string> {
-  const info = await meta(encodeURIComponent(mediaId), { method: "GET" });
-  const r = await fetch(info.url, { headers: { Authorization: `Bearer ${env("WA_TOKEN")}` } });
-  if (!r.ok) throw new Error("descarga " + r.status);
-  const audio = await r.blob();
+  const audio = await bajarDeMeta(mediaId);
   if (audio.size > 24 * 1024 * 1024) throw new Error("audio demasiado largo");
-  const tipo = String(mime || info.mime_type || "audio/ogg").split(";")[0].trim();
+  const tipo = String(mime || "audio/ogg").split(";")[0].trim();
   const ext = tipo.includes("mpeg") ? "mp3" : tipo.includes("mp4") || tipo.includes("m4a") || tipo.includes("aac") ? "m4a" : tipo.includes("amr") ? "amr" : "ogg";
   const fd = new FormData();
   fd.append("file", new Blob([audio], { type: tipo }), "audio." + ext);
@@ -94,6 +91,30 @@ async function transcribirAudio(mediaId: string, mime: string): Promise<string> 
   if (!t.ok) throw new Error("transcripción " + t.status + " " + (j?.error?.message || ""));
   return String(j.text || "");
 }
+// ---------- fotos y PDF: se guardan en Storage (espacio privado "whatsapp") ----------
+const TIPOS_ARCHIVO: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
+export function archivoDeMensaje(m: any): { id: string; mime: string; nombre: string } | null {
+  const a = m?.type === "image" ? m.image : m?.type === "document" ? m.document : null;
+  if (!a?.id) return null;
+  const mime = String(a.mime_type || "").split(";")[0].trim().toLowerCase();
+  if (!TIPOS_ARCHIVO[mime]) return null;
+  return { id: String(a.id), mime, nombre: String(a.filename || "") };
+}
+async function bajarDeMeta(mediaId: string): Promise<Blob> {
+  const info = await meta(encodeURIComponent(mediaId), { method: "GET" });
+  const r = await fetch(info.url, { headers: { Authorization: `Bearer ${env("WA_TOKEN")}` } });
+  if (!r.ok) throw new Error("descarga " + r.status);
+  return await r.blob();
+}
+async function guardarArchivo(db: any, tel: string, waId: string, a: { id: string; mime: string; nombre: string }) {
+  const datos = await bajarDeMeta(a.id);
+  if (datos.size > 25 * 1024 * 1024) throw new Error("archivo demasiado grande");
+  const path = `in/${tel}/${waId.replace(/[^\w.\-=]/g, "_").slice(-120)}.${TIPOS_ARCHIVO[a.mime]}`;
+  const { error } = await db.storage.from("whatsapp").upload(path, datos, { contentType: a.mime, upsert: true });
+  if (error) throw new Error("storage " + error.message);
+  return { path, mime: a.mime, nombre: a.nombre, bytes: datos.size };
+}
+
 // Corre después de responder a Meta (si se puede), para no demorar el webhook.
 function enSegundoPlano(p: Promise<unknown>) {
   const er = (globalThis as any).EdgeRuntime;
@@ -160,6 +181,11 @@ async function registrarEntrante(db: any, value: any) {
         await avisarTelegram(nombre, tel, texto);
       })());
     } else await avisarTelegram(chat.nombre || "", tel, textoDeMensaje(m));
+    const arch = archivoDeMensaje(m);
+    if (arch) await enSegundoPlano((async () => {
+      try { await guardar(db, "wamsgs", "wm-" + m.id, { ...msg, archivo: await guardarArchivo(db, tel, m.id, arch) }); }
+      catch (e) { console.error("archivo", e); await guardar(db, "wamsgs", "wm-" + m.id, { ...msg, archivoError: "no se pudo guardar" }); }
+    })());
     const auto = String(P.waAutoRespuesta || "").trim();
     if (auto && P.waActivo && nuevaVentana) {
       try { const r = await enviar({ to: tel, type: "text", text: { body: auto } });
