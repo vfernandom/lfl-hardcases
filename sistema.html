@@ -4386,7 +4386,7 @@ function viewWhatsApp(){
         ${M.map(m => `<div style="align-self:${m.dir === 'out' ? 'flex-end' : 'flex-start'};max-width:78%;background:${m.dir === 'out' ? '#d9fdd3' : '#fff'};border-radius:8px;padding:6px 10px;box-shadow:0 1px 1px rgba(0,0,0,.08)">
           ${m.ctx ? waCitaHTML(m.ctx) : ''}${m.archivo ? waAdjHTML(m.archivo) : ''}<div style="white-space:pre-wrap;font-size:14px">${esc(waTextoVisible(m))}${m.archivoError ? ' <span class="small muted">(no se pudo guardar el archivo)</span>' : ''}</div>${m.archivo && m.dir === 'in' && S.mode === 'supa' ? `<button class="btn sm" style="margin:4px 0" onclick="waUsarComprobante('${esc(m.id)}')">💳 Usar como comprobante de cobro</button>` : ''}<div class="small muted" style="text-align:right;font-size:11px">${abierta && m.waId && String(m.waId).startsWith('wamid.') ? `<a href="#" onclick="waResponder('${esc(m.waId)}');return false" style="float:left;text-decoration:none;color:#128c7e;font-weight:600;padding-right:10px">↩ Responder</a>` : ''}${fDT(m.at)}${m.dir === 'out' && m.por ? ' · ' + esc(nm(m.por)) : m.auto ? ' · automática' : ''}${tick(m)}</div></div>`).join('')}
       </div>
-      <div class="pad" style="border-top:1px solid var(--line);padding:10px">${abierta ? `${S.waResp ? waCitaHTML(S.waResp, true) : ''}<div class="row"><textarea class="in grow" id="wa-txt" rows="2" placeholder="Escribí una respuesta" oninput="S.waDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waEnviarTexto()}">${esc(S.waDraft)}</textarea><button class="btn pri" onclick="waEnviarTexto()">Enviar</button></div>`
+      <div class="pad" style="border-top:1px solid var(--line);padding:10px">${abierta ? `${S.waResp ? waCitaHTML(S.waResp, true) : ''}<div class="row"><textarea class="in grow" id="wa-txt" rows="2" placeholder="Escribí una respuesta" oninput="S.waDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waEnviarTexto()}">${esc(S.waDraft)}</textarea><label class="btn" title="Enviar foto o PDF" style="cursor:pointer;font-size:18px;padding:0 12px;display:inline-flex;align-items:center">📎<input type="file" accept="image/*,application/pdf" style="display:none" onchange="waAdjuntar(this)"></label><button class="btn pri" onclick="waEnviarTexto()">Enviar</button></div>`
         : `<div class="small muted">Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no permite texto libre. Podés enviarle un PDF (presupuesto, recibo) que sale con la plantilla aprobada.</div>`}</div>`
       : '<div class="empty" style="margin:auto">Elegí una conversación.</div>'}</div>
   </div>`;
@@ -4403,6 +4403,39 @@ async function waEnviarTexto(){
   const r = await llamarWA({accion:'texto', tel:c.tel, texto, responderA:S.waResp || null});
   if (r && r.ok) { t.value = ''; S.waDraft = ''; if (S.waResp) { S.waResp = null; render(); } toast('Enviado'); } else toast('No se pudo enviar: ' + ((r && r.error) || 'error'));
   t.disabled = false; requestAnimationFrame(() => { const b = $('#wa-msgs'); if (b) b.scrollTop = b.scrollHeight; });
+}
+// Enviar foto o PDF desde el chat. Las fotos se achican (máx. 1600 px, JPG) para que viajen rápido.
+function waAchicarImagen(file){
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); c.toBlob(b => b ? ok(b) : mal(new Error('no se pudo leer la imagen')), 'image/jpeg', 0.82); };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('Formato de imagen no soportado')); };
+    img.src = url; });
+}
+async function waAdjuntar(input){
+  const file = input.files && input.files[0]; input.value = ''; if (!file) return;
+  const c = (S.wachats || []).find(x => x.id === S.waSel); if (!c) return;
+  const esPDF = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  let blob = file, vista = '';
+  try {
+    if (esPDF) { if (file.size > 15 * 1024 * 1024) { toast('El PDF supera 15 MB'); return; } }
+    else { blob = await waAchicarImagen(file); vista = URL.createObjectURL(blob); }
+  } catch (e) { toast(e.message); return; }
+  const t = $('#wa-txt'), borrador = t ? t.value.trim() : '';
+  const r = await dialog(esPDF ? 'Enviar PDF' : 'Enviar foto', `${S.waResp ? waCitaHTML(S.waResp) : ''}${esPDF ? `<p style="margin-top:0">📄 <b>${esc(file.name)}</b></p>` : `<img src="${vista}" style="display:block;max-width:100%;max-height:50vh;margin:0 auto 10px;border-radius:8px">`}
+    <label class="f">Mensaje (opcional)<input class="in" id="wa-adj-ley" value="${esc(borrador)}"></label>`, 'Enviar', () => $('#wa-adj-ley').value.trim());
+  if (vista) setTimeout(() => URL.revokeObjectURL(vista), 1000);
+  if (r === null || r === undefined || r === false) return;
+  toast('Enviando…');
+  const b64 = await blobBase64(blob);
+  const res = esPDF
+    ? await llamarWA({accion:'documento', tel:c.tel, pdf:b64, nombreArchivo:file.name, leyenda:r, nombre:waNombre(c), responderA:S.waResp || null})
+    : await llamarWA({accion:'imagen', tel:c.tel, imagen:b64, mime:'image/jpeg', leyenda:r, responderA:S.waResp || null});
+  if (res && res.ok) { if (r && r === borrador && t) { t.value = ''; S.waDraft = ''; } S.waResp = null; render(); toast(res.plantilla ? 'Enviado con la plantilla aprobada' : 'Enviado'); }
+  else toast('No se pudo enviar: ' + ((res && res.error) || 'error'));
 }
 function waCrearPresupuesto(){
   const c = (S.wachats || []).find(x => x.id === S.waSel); if (!c) return;

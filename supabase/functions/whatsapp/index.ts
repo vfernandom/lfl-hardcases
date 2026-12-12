@@ -121,15 +121,27 @@ function enSegundoPlano(p: Promise<unknown>) {
   if (er?.waitUntil) er.waitUntil(p); else return p;
 }
 
-async function subirPDF(base64: string, nombre: string): Promise<string> {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  if (bytes.length > 15 * 1024 * 1024) throw new Fallo("El PDF supera el tamaño permitido.");
+const deBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+async function subirMedia(bytes: Uint8Array, mime: string, nombre: string): Promise<string> {
   const fd = new FormData();
   fd.append("messaging_product", "whatsapp");
-  fd.append("type", "application/pdf");
-  fd.append("file", new Blob([bytes], { type: "application/pdf" }), nombre);
+  fd.append("type", mime);
+  fd.append("file", new Blob([bytes], { type: mime }), nombre);
   const j = await meta(`${env("WA_PHONE_ID")}/media`, { method: "POST", body: fd });
   return j.id;
+}
+async function subirPDF(base64: string, nombre: string): Promise<string> {
+  const bytes = deBase64(base64);
+  if (bytes.length > 15 * 1024 * 1024) throw new Fallo("El PDF supera el tamaño permitido.");
+  return subirMedia(bytes, "application/pdf", nombre);
+}
+// Copia de lo que se envía, para verlo en el chat (nunca frena el envío)
+async function copiaEnviada(db: any, tel: string, bytes: Uint8Array, mime: string, nombre: string) {
+  try {
+    const path = `out/${tel}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${TIPOS_ARCHIVO[mime]}`;
+    const { error } = await db.storage.from("whatsapp").upload(path, new Blob([bytes], { type: mime }), { contentType: mime });
+    return error ? null : { path, mime, nombre, bytes: bytes.length };
+  } catch (_) { return null; }
 }
 const enviar = (payload: unknown) => meta(`${env("WA_PHONE_ID")}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", ...payload as object }) });
 
@@ -238,25 +250,35 @@ Deno.serve(async (req) => {
     const abierta = chat.ultimoEntrante && (Date.now() - Date.parse(chat.ultimoEntrante)) < VENTANA_MS;
     const P = await params(db);
     let r: any, registro: any;
+    const ctx = /^wamid\.[\w=+/\-]{10,300}$/.test(String(b.responderA || "")) ? String(b.responderA) : null;
 
     if (b.accion === "texto") {
       const texto = String(b.texto || "").trim(); if (!texto) throw new Fallo("Mensaje vacío.");
       if (!abierta) throw new Fallo("Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp solo permite enviar una plantilla aprobada (por ejemplo, un documento).");
-      const ctx = /^wamid\.[\w=+/\-]{10,300}$/.test(String(b.responderA || "")) ? String(b.responderA) : null;
       r = await enviar({ to: tel, type: "text", text: { body: texto.slice(0, 4000) }, ...(ctx ? { context: { message_id: ctx } } : {}) });
       registro = { tipo: "text", texto, ctx };
+    } else if (b.accion === "imagen") {
+      const mime = String(b.mime || "");
+      if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) throw new Fallo("Formato de imagen no permitido (JPG, PNG o WEBP).");
+      if (!abierta) throw new Fallo("Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no permite mandar imágenes sueltas hasta que el cliente vuelva a escribir.");
+      const bytes = deBase64(String(b.imagen || ""));
+      if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Fallo("La imagen supera los 5 MB que permite WhatsApp.");
+      const leyenda = String(b.leyenda || "").slice(0, 1000);
+      const mediaId = await subirMedia(bytes, mime, "imagen." + TIPOS_ARCHIVO[mime]);
+      r = await enviar({ to: tel, type: "image", image: { id: mediaId, ...(leyenda ? { caption: leyenda } : {}) }, ...(ctx ? { context: { message_id: ctx } } : {}) });
+      registro = { tipo: "image", texto: "[Imagen] " + leyenda, ctx, archivo: await copiaEnviada(db, tel, bytes, mime, "") };
     } else if (b.accion === "documento") {
       const nombre = String(b.nombreArchivo || "documento.pdf").replace(/[^\w.\-]/g, "_");
       const mediaId = await subirPDF(String(b.pdf || ""), nombre);
       const leyenda = String(b.leyenda || "").slice(0, 900);
-      if (abierta) r = await enviar({ to: tel, type: "document", document: { id: mediaId, filename: nombre, caption: leyenda } });
+      if (abierta) r = await enviar({ to: tel, type: "document", document: { id: mediaId, filename: nombre, caption: leyenda }, ...(ctx ? { context: { message_id: ctx } } : {}) });
       else {
         const plantilla = String(P.waPlantillaDoc || "documento_lfl");
         r = await enviar({ to: tel, type: "template", template: { name: plantilla, language: { code: P.waPlantillaIdioma || "es" }, components: [
           { type: "header", parameters: [{ type: "document", document: { id: mediaId, filename: nombre } }] },
           { type: "body", parameters: [{ type: "text", text: String(b.nombre || chat.nombre || "cliente").slice(0, 60) }, { type: "text", text: String(b.descripcion || nombre).slice(0, 120) }] }] } });
       }
-      registro = { tipo: "document", texto: `[Documento] ${nombre}${leyenda ? " · " + leyenda : ""}`, plantilla: !abierta };
+      registro = { tipo: "document", texto: `[Documento] ${nombre}${leyenda ? " · " + leyenda : ""}`, plantilla: !abierta, archivo: await copiaEnviada(db, tel, deBase64(String(b.pdf || "")), "application/pdf", nombre) };
     } else throw new Fallo("Acción desconocida.");
 
     const waId = r?.messages?.[0]?.id || crypto.randomUUID();
