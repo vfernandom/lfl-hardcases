@@ -2142,24 +2142,82 @@ function cajaResumen(){
   </div>
   ${pendAprob.length ? `<div class="card pad" style="margin-top:16px"><h3 style="margin-bottom:10px">Órdenes de pago esperando aprobación</h3>${tablaOP(pendAprob)}</div>` : ''}`;
 }
+function cjMovsDatos(){ // movimientos del filtro (cuenta / mes) con saldo acumulado
+  const F = S.fondos || [], fo = S.cj.fondo, nf = id => (F.find(f => f.id === id) || {}).nombre || '—';
+  const fondos = fo ? F.filter(f => f.id === fo) : F;
+  const toca = m => !fo || m.fondoId === fo || m.fondoDestinoId === fo;
+  const key = m => (m.fecha || '') + (m.at || '');
+  const todos = (S.movimientos || []).filter(toca).sort((a,b) => key(a).localeCompare(key(b)));
+  let saldo = fondos.reduce((t,f) => t + (+f.saldoInicial || 0), 0), saldoIni = null;
+  const filas = [];
+  for (const m of todos) {
+    const transf = m.tipo === 'transferencia', interna = transf && !fo; // con "Todas las cuentas" una transferencia no cambia el total
+    const ing = interna ? 0 : (m.tipo === 'ingreso' || (transf && m.fondoDestinoId === fo)) ? +m.monto : 0;
+    const egr = interna ? 0 : (m.tipo === 'egreso' || (transf && m.fondoId === fo)) ? +m.monto : 0;
+    const enMes = !S.cj.mes || mesDe(m.fecha) === S.cj.mes;
+    if (S.cj.mes && saldoIni === null && mesDe(m.fecha) >= S.cj.mes) saldoIni = saldo;
+    if (!m.anulado) saldo += ing - egr;
+    if (!enMes) continue;
+    const op = m.tipo === 'egreso' ? ((S.ordenes || []).find(o => o.id === m.opId) || {}) : null;
+    const det = m.tipo === 'egreso' ? `Pago ${m.opId || ''} · ${op.beneficiario || ''}` : transf ? `Transferencia ${nf(m.fondoId)} → ${nf(m.fondoDestinoId)}` : `${CAT_ING[m.categoria] || 'Ingreso'}${m.presupuestoId ? ' · ' + ((S.presupuestos.find(p => p.id === m.presupuestoId) || {}).numero || '') : ''}`;
+    filas.push({m, det, cuenta: transf ? `${nf(m.fondoId)} → ${nf(m.fondoDestinoId)}` : nf(m.fondoId), ing, egr, interna, saldo: m.anulado ? null : saldo,
+      comp: [m.comprobante ? 'Comp. ' + m.comprobante : '', m.numeroRecibo ? 'Recibo ' + m.numeroRecibo : ''].filter(Boolean).join(' · ')});
+  }
+  if (S.cj.mes && saldoIni === null) saldoIni = saldo;
+  if (!S.cj.mes) saldoIni = fondos.reduce((t,f) => t + (+f.saldoInicial || 0), 0);
+  const saldoFin = saldoIni + filas.filter(x => !x.m.anulado).reduce((t,x) => t + x.ing - x.egr, 0);
+  return {filas, saldoIni, saldoFin,
+    titulo: `${fo ? nf(fo) : 'Todas las cuentas'} · ${S.cj.mes ? nombreMes(S.cj.mes) : 'todos los meses'}`, inicioTxt: S.cj.mes ? 'Saldo al inicio del mes' : (fo ? 'Saldo inicial de la cuenta' : 'Saldo inicial de las cuentas')};
+}
 function cajaMovimientos(){
   const F = S.fondos || [];
   const meses = [...new Set((S.movimientos || []).map(m => mesDe(m.fecha)))].sort().reverse();
-  const L = (S.movimientos || []).filter(m => (!S.cj.fondo || m.fondoId === S.cj.fondo || m.fondoDestinoId === S.cj.fondo) && (!S.cj.mes || mesDe(m.fecha) === S.cj.mes))
-    .sort((a,b) => (b.fecha + (b.at || '')).localeCompare(a.fecha + (a.at || '')));
-  const nf = id => (F.find(f => f.id === id) || {}).nombre || '—';
+  const D = cjMovsDatos(), L = D.filas.slice().reverse();
+  const tIng = D.filas.filter(x => !x.m.anulado).reduce((t,x) => t + x.ing, 0), tEgr = D.filas.filter(x => !x.m.anulado).reduce((t,x) => t + x.egr, 0);
   return `<div class="row" style="margin-bottom:12px">
       <select class="in" style="width:auto" onchange="S.cj.fondo=this.value;render()"><option value="">Todas las cuentas</option>${F.map(f => `<option value="${f.id}" ${S.cj.fondo===f.id?'selected':''}>${esc(f.nombre)}</option>`).join('')}</select>
       <select class="in" style="width:auto" onchange="S.cj.mes=this.value;render()"><option value="">Todos los meses</option>${meses.map(m => `<option value="${m}" ${S.cj.mes===m?'selected':''}>${nombreMes(m)}</option>`).join('')}</select>
-      <span class="grow"></span><button class="btn sm" onclick="nuevoIngreso('aporte')">+ Otro ingreso / aporte</button><button class="btn sm" onclick="nuevaTransferencia()">⇄ Transferencia</button></div>
-    <div class="card">${L.length ? `<table class="t"><thead><tr><th>Fecha</th><th>Detalle</th><th class="hide-m">Cuenta</th><th class="r">Ingreso</th><th class="r">Egreso</th>${S.canAdmin ? '<th></th>' : ''}</tr></thead><tbody>
-      ${L.map(m => { const anul = m.anulado ? 'style="opacity:.45;text-decoration:line-through"' : '';
-        const det = m.tipo === 'egreso' ? `Pago ${esc(m.opId)} · ${esc(((S.ordenes||[]).find(o => o.id === m.opId) || {}).beneficiario || '')}` : m.tipo === 'transferencia' ? `Transferencia → ${esc(nf(m.fondoDestinoId))}` : `${esc(CAT_ING[m.categoria] || 'Ingreso')}${m.presupuestoId ? ' · ' + esc((S.presupuestos.find(p => p.id === m.presupuestoId) || {}).numero || '') : ''}`;
-        const ing = m.tipo === 'ingreso' || (m.tipo === 'transferencia' && S.cj.fondo && m.fondoDestinoId === S.cj.fondo);
-        return `<tr ${anul}><td class="small">${fDate(m.fecha)}</td><td>${det}<div class="small muted">${esc(m.concepto || '')}${m.comprobante ? ' · Comp. ' + esc(m.comprobante) : ''}${m.adjunto && m.adjunto.path ? ` · <a data-wa-path="${esc(m.adjunto.path)}" target="_blank" rel="noopener">📎 ver comprobante</a>` : ''}${m.anulado ? ' · ANULADO: ' + esc(m.motivoAnulacion || '') : ''}</div></td>
-          <td class="hide-m small">${esc(nf(m.fondoId))}${m.categoria === 'cobro' ? `<br><a href="#" onclick="pdfRecibo('${esc(m.id)}');return false">Recibo ${esc(m.numeroRecibo || '')}</a>` : ''}</td><td class="r num">${ing ? gs(m.monto) : ''}</td><td class="r num">${!ing ? gs(m.monto) : ''}</td>
+      <span class="grow"></span>${L.length ? '<button class="btn sm ghost" onclick="exportarMovsExcel()">⬇ Excel</button><button class="btn sm ghost" onclick="exportarMovsPDF()">⬇ PDF</button>' : ''}<button class="btn sm" onclick="nuevoIngreso(\'aporte\')">+ Otro ingreso / aporte</button><button class="btn sm" onclick="nuevaTransferencia()">⇄ Transferencia</button></div>
+    <div class="card" style="overflow-x:auto">${L.length ? `<table class="t"><thead><tr><th>Fecha</th><th>Detalle</th><th class="hide-m">Cuenta</th><th class="r">Ingreso</th><th class="r">Egreso</th><th class="r">Saldo</th>${S.canAdmin ? '<th></th>' : ''}</tr></thead><tbody>
+      ${L.map(x => { const m = x.m; const anul = m.anulado ? 'style="opacity:.45;text-decoration:line-through"' : '';
+        return `<tr ${anul}><td class="small">${fDate(m.fecha)}</td><td>${esc(x.det)}<div class="small muted">${esc(m.concepto || '')}${m.comprobante ? ' · Comp. ' + esc(m.comprobante) : ''}${m.adjunto && m.adjunto.path ? ` · <a data-wa-path="${esc(m.adjunto.path)}" target="_blank" rel="noopener">📎 ver comprobante</a>` : ''}${x.interna ? ` · ${gs(m.monto)} entre cuentas (no cambia el total)` : ''}${m.anulado ? ' · ANULADO: ' + esc(m.motivoAnulacion || '') : ''}</div></td>
+          <td class="hide-m small">${esc(x.cuenta)}${m.categoria === 'cobro' ? `<br><a href="#" onclick="pdfRecibo('${esc(m.id)}');return false">Recibo ${esc(m.numeroRecibo || '')}</a>` : ''}</td><td class="r num">${x.ing ? gs(x.ing) : ''}</td><td class="r num">${x.egr ? gs(x.egr) : ''}</td><td class="r num"><b>${x.saldo === null ? '' : gs(x.saldo)}</b></td>
           ${S.canAdmin ? `<td class="r" style="white-space:nowrap">${m.anulado ? '' : `<button class="btn sm ghost" onclick="anularMov('${esc(m.id)}')">Anular</button>`}${BTN_DEL(`eliminarMov('${esc(m.id)}')`, '')}</td>` : ''}</tr>`; }).join('')}
-    </tbody></table>` : '<div class="empty"><b>Sin movimientos</b>Registrá un cobro, un ingreso o pagá una orden aprobada.</div>'}</div>`;
+      <tr class="small muted"><td></td><td colspan="${S.canAdmin ? 1 : 1}">${D.inicioTxt}</td><td class="hide-m"></td><td></td><td></td><td class="r num">${gs(D.saldoIni)}</td>${S.canAdmin ? '<td></td>' : ''}</tr>
+      <tr style="font-weight:700;border-top:2px solid var(--ink)"><td></td><td>Totales del período</td><td class="hide-m"></td><td class="r num">${gs(tIng)}</td><td class="r num">${gs(tEgr)}</td><td class="r num">${gs(D.saldoFin)}</td>${S.canAdmin ? '<td></td>' : ''}</tr>
+    </tbody></table>` : '<div class="empty"><b>Sin movimientos</b>Registrá un cobro, un ingreso o pagá una orden aprobada.</div>'}</div>
+    ${L.length ? '<p class="small muted">Saldo: acumulado después de cada movimiento, desde el saldo inicial de la cuenta. Los anulados no suman.</p>' : ''}`;
+}
+function movsParaExportar(){
+  const D = cjMovsDatos();
+  const filas = D.filas.map(x => [fPdf(x.m.fecha), x.det, x.m.concepto || '', x.comp, x.cuenta, x.ing || '', x.egr || '', x.saldo === null ? '' : x.saldo, x.m.anulado ? 'ANULADO' + (x.m.motivoAnulacion ? ': ' + x.m.motivoAnulacion : '') : x.interna ? 'Entre cuentas: ' + x.m.monto : '']);
+  const v = D.filas.filter(x => !x.m.anulado);
+  return {D, filas, tIng: v.reduce((t,x) => t + x.ing, 0), tEgr: v.reduce((t,x) => t + x.egr, 0)};
+}
+async function exportarMovsExcel(){
+  let X; try { X = await cargarXLSX(); } catch(e) { toast(e.message); return; }
+  const {D, filas, tIng, tEgr} = movsParaExportar();
+  const aoa = [['Movimientos de caja · ' + empresa().nombre], [D.titulo + ' · generado ' + fPdf(hoyISO())], [],
+    ['Fecha','Detalle','Concepto','Comprobante','Cuenta','Ingreso ₲','Egreso ₲','Saldo ₲','Observación'],
+    ['', D.inicioTxt, '', '', '', '', '', D.saldoIni, ''], ...filas, ['', 'Totales del período', '', '', '', tIng, tEgr, D.saldoFin, '']];
+  const ws = X.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{wch:11},{wch:38},{wch:34},{wch:22},{wch:24},{wch:14},{wch:14},{wch:15},{wch:28}];
+  for (let r = 4; r < aoa.length; r++) for (const c of [5,6,7]) { const ref = X.utils.encode_cell({r, c}); if (ws[ref] && typeof ws[ref].v === 'number') ws[ref].z = '#,##0'; }
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Movimientos');
+  X.writeFile(wb, `movimientos_caja_${(S.cj.mes || 'todos')}_${hoyISO()}.xlsx`);
+}
+async function exportarMovsPDF(){
+  let J; try { J = await prepararPDF(); } catch(e) { toast('No se pudo preparar el PDF: ' + e.message); return; }
+  const {D, filas, tIng, tEgr} = movsParaExportar();
+  const doc = new J({unit:'mm', format:'a4', orientation:'landscape'});
+  const y = pdfCabecera(doc, 'MOVIMIENTOS DE CAJA', D.titulo, 'Generado ' + fPdf(hoyISO()));
+  const n = v => v === '' || v === null ? '' : Math.round(+v).toLocaleString('es-PY');
+  tablaPdf(doc, {startY:y, head:[['Fecha','Detalle','Concepto','Comprobante','Cuenta','Ingreso','Egreso','Saldo']],
+    body:[['', D.inicioTxt, '', '', '', '', '', n(D.saldoIni)], ...filas.map(f => [f[0], f[1] + (f[8] ? '\n' + f[8] : ''), f[2], f[3], f[4], n(f[5]), n(f[6]), n(f[7])]),
+      [{content:'Totales del período', colSpan:5, styles:{fontStyle:'bold'}}, {content:n(tIng), styles:{fontStyle:'bold'}}, {content:n(tEgr), styles:{fontStyle:'bold'}}, {content:n(D.saldoFin), styles:{fontStyle:'bold'}}]],
+    columnStyles:{0:{cellWidth:20}, 1:{cellWidth:62}, 2:{cellWidth:58}, 3:{cellWidth:32}, 4:{cellWidth:34}, 5:{halign:'right'}, 6:{halign:'right'}, 7:{halign:'right', fontStyle:'bold'}},
+    didParseCell: h => { if (h.section === 'body' && /ANULADO/.test(String(h.row.raw[1]))) h.cell.styles.textColor = [160, 160, 160]; }});
+  await entregarPDF(doc, `movimientos_caja_${(S.cj.mes || 'todos')}_${hoyISO()}.pdf`, 'Movimientos de caja');
 }
 function tablaOP(L){
   return `<table class="t"><thead><tr><th>OP</th><th>Beneficiario / concepto</th><th class="r">Monto</th><th>Estado</th><th></th></tr></thead><tbody>
