@@ -119,18 +119,25 @@ Deno.serve(async (req) => {
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: Deno.env.get("LECTOR_MODEL") || "claude-sonnet-5-5",
-        max_tokens: 4096,
+        max_tokens: 8000,
         system: prompt(plan, materiales),
         tools: [{ name: "factura", description: "Datos de la factura leída", input_schema: ESQUEMA }],
-        tool_choice: { type: "tool", name: "factura" },
-        messages: [{ role: "user", content: [adjunto, { type: "text", text: "Leé esta factura." }] }],
+        tool_choice: { type: "auto" },
+        messages: [{ role: "user", content: [adjunto, { type: "text", text: "Leé esta factura y respondé SOLO llamando a la herramienta \"factura\"." }] }],
       }),
     });
     const out = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Fallo("La IA no pudo leer la factura: " + (out?.error?.message || r.status), 502);
-    const uso = (out.content || []).find((c: any) => c.type === "tool_use");
-    if (!uso) throw new Fallo("La IA no devolvió datos", 502);
-    return json({ ok: true, factura: uso.input, modelo: out.model, tokens: out.usage });
+    if (!r.ok) throw new Fallo("error de la IA: " + (out?.error?.message || r.status), 502);
+    const uso = (out.content || []).find((c: any) => c.type === "tool_use" && c.name === "factura");
+    let factura = uso?.input;
+    if (!factura) { // si respondió en texto, se intenta tomar el JSON del texto
+      const txt = (out.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
+      const m = txt.match(/\{[\s\S]*\}/);
+      try { factura = m ? JSON.parse(m[0]) : null; } catch { factura = null; }
+    }
+    if (!factura || typeof factura !== "object") throw new Fallo("la IA no devolvió los datos de la factura", 502);
+    if (!Array.isArray(factura.items)) factura.items = [];
+    return json({ ok: true, factura, modelo: out.model, tokens: out.usage });
   } catch (e) {
     const st = e instanceof Fallo ? e.status : 500;
     return json({ ok: false, error: e instanceof Error ? e.message : String(e) }, st);
