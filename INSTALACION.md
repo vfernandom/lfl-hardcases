@@ -217,3 +217,11 @@ La app envía presupuestos, recibos y constancias en PDF al WhatsApp del cliente
 **Prueba**: escribir desde un celular al número de LFL → tiene que aparecer en Ventas → WhatsApp (y la respuesta automática, si está cargada). Después enviar un presupuesto con *Enviar PDF por WhatsApp*.
 
 **Costos**: Meta cobra por mensaje según tipo y país; desde el 1/10/2026 también las respuestas dentro de las 24 h. Ver la tabla oficial de precios de Meta antes de activar. Dentro de las 24 h del último mensaje del cliente se puede responder texto libre; fuera de ese plazo solo se envía la plantilla con el PDF.
+
+### Leer facturas de compra / gasto con IA (17/12/2026)
+En **Registrar compra** (o desde *Nueva orden de pago* → "¿Tenés la factura?", *Libro de compras* → **📎 Leer factura**, o en WhatsApp → **🧾 Registrar como factura de compra**) se adjunta una foto, PDF o XML de la factura. La IA completa proveedor (busca por RUC; si no existe lo agenda al registrar), timbrado, número, fecha, condición, renglones con su tasa de IVA y total, y sugiere la cuenta (primero la última usada con ese proveedor). Siempre se revisa antes de registrar. El archivo queda guardado en Storage → `compras` y se ve con **📎 ver factura** en Compras y en el Libro de compras.
+
+Instalación (ya aplicada en el proyecto lfl-presupuestos):
+1. SQL Editor → pegar [09_facturas_compra.sql](https://raw.githubusercontent.com/vfernandom/lfl-hardcases/main/supabase/09_facturas_compra.sql) → **Run**.
+2. Desplegar la función `leer-factura` (con verificación de JWT).
+3. Supabase → Edge Functions → **Secrets** → agregar `ANTHROPIC_API_KEY` con la clave de la API de Anthropic. Opcional: `LECTOR_MODEL` (por defecto `claude-sonnet-5-5`).
