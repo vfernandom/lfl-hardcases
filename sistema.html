@@ -569,6 +569,17 @@ function viewTablero(){
   const mReal = mvR ? (mvR - cR)/mvR : NaN;
   const tiempos = L.filter(p => p.enviadoAt && p.creado).map(p => new Date(p.enviadoAt) - new Date(p.creado));
   const tResp = tiempos.length ? tiempos.reduce((a,b)=>a+b,0)/tiempos.length : null;
+  // Tiempo de entrega: desde que el cliente aprobó hasta que retiró (última OT entregada del presupuesto)
+  const entregas = ventas.map(p => {
+    const os = (S.ots || []).filter(o => o.presupuestoId === p.id && o.estado !== 'anulada');
+    if (!p.cerradoAt || !os.length || os.some(o => !['entregada','cerrada'].includes(o.estado) || !o.fechaEntrega)) return null;
+    const fin = os.map(o => String(o.fechaEntrega).slice(0, 10)).sort().pop();
+    const dias = Math.round((Date.parse(fin + 'T12:00:00') - Date.parse(String(p.cerradoAt).slice(0, 10) + 'T12:00:00')) / 864e5);
+    if (dias < 0) return null; // entregado antes de registrar la aprobación: dato inconsistente, no se promedia
+    return {dias, enFecha: p.fechaPrometida ? fin <= String(p.fechaPrometida).slice(0, 10) : null};
+  }).filter(Boolean);
+  const tEnt = entregas.length ? entregas.reduce((a,x) => a + x.dias, 0) / entregas.length : null;
+  const conProm = entregas.filter(x => x.enFecha !== null), enFecha = conProm.filter(x => x.enFecha).length;
 
   const byEst = ESTADOS.map(e => ({n:e.n, v:L.filter(p => p.estado === e.k).length, k:e.k}));
   const maxE = Math.max(1, ...byEst.map(x => x.v));
@@ -603,6 +614,7 @@ function viewTablero(){
     <div class="card kpi"><div class="l">Margen estimado</div><div class="v num">${isNaN(mEst)?'—':pct(mEst)}</div><div class="s">Sobre ventas confirmadas</div></div>
     <div class="card kpi"><div class="l">Margen real</div><div class="v num">${isNaN(mReal)?'—':pct(mReal)}</div><div class="s">${conReal.length} de ${ventas.length} ventas con costo real</div></div>
     <div class="card kpi"><div class="l">Tiempo de respuesta</div><div class="v num">${tResp===null?'—':durTxt(tResp)}</div><div class="s">Promedio de alta → envío</div></div>
+    <div class="card kpi"><div class="l">Tiempo de entrega</div><div class="v num">${tEnt===null?'—':fmtN(tEnt,1) + ' días'}</div><div class="s">Aprobación del cliente → retiro · ${entregas.length} de ${ventas.length} ventas entregadas${conProm.length ? ` · ${pct(enFecha/conProm.length,0)} en fecha` : ''}</div></div>
   </div>
   <div class="dash">
     <div class="card pad"><h3 style="margin-bottom:14px">Presupuestos por estado</h3>
