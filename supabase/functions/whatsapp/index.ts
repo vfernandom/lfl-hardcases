@@ -2,7 +2,7 @@
 // LFL Hardcase · Función de servidor "whatsapp" (WhatsApp Cloud API de Meta)
 //  - GET  : verificación del webhook (Meta llama una vez al configurarlo)
 //  - POST de Meta : mensajes entrantes y estados de entrega (firma X-Hub-Signature-256)
-//  - POST de la app : enviar texto o un PDF a un cliente (requiere sesión de LFL Gestión)
+//  - POST de la app : enviar texto, una imagen o un PDF a un cliente, o la plantilla de inicio (requiere sesión de LFL Gestión)
 // Secretos (Supabase → Edge Functions → Secrets). NUNCA en la app ni en GitHub:
 //   WA_TOKEN         token permanente del usuario del sistema de Meta
 //   WA_PHONE_ID      Phone Number ID del número de LFL
@@ -279,6 +279,16 @@ Deno.serve(async (req) => {
           { type: "body", parameters: [{ type: "text", text: String(b.nombre || chat.nombre || "cliente").slice(0, 60) }, { type: "text", text: String(b.descripcion || nombre).slice(0, 120) }] }] } });
       }
       registro = { tipo: "document", texto: `[Documento] ${nombre}${leyenda ? " · " + leyenda : ""}`, plantilla: !abierta, archivo: await copiaEnviada(db, tel, deBase64(String(b.pdf || "")), "application/pdf", nombre) };
+    } else if (b.accion === "plantilla") {
+      // Plantilla aprobada para INICIAR una conversación (sirve aunque el cliente nunca haya escrito o pasaron más de 24 h)
+      const plantilla = String(P.waPlantillaInicio || "").trim();
+      if (!plantilla) throw new Fallo("Falta cargar el nombre de la plantilla de inicio en Configuración → Parámetros → WhatsApp.");
+      const vars = (Array.isArray(b.params) ? b.params : []).slice(0, 10).map((v: unknown) => String(v ?? "").replace(/[\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim().slice(0, 900));
+      if (vars.some((v: string) => !v)) throw new Fallo("Completá todos los datos de la plantilla.");
+      r = await enviar({ to: tel, type: "template", template: { name: plantilla, language: { code: P.waPlantillaInicioIdioma || P.waPlantillaIdioma || "es" },
+        ...(vars.length ? { components: [{ type: "body", parameters: vars.map((t: string) => ({ type: "text", text: t })) }] } : {}) } });
+      const vista = String(b.vista || "").slice(0, 2000) || `[Plantilla ${plantilla}]`;
+      registro = { tipo: "text", texto: vista, plantilla: true };
     } else throw new Fallo("Acción desconocida.");
 
     const waId = r?.messages?.[0]?.id || crypto.randomUUID();
