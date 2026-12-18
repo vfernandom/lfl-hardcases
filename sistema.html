@@ -1144,6 +1144,7 @@ function viewParams(ro){
     <h3 style="margin:18px 0 10px">WhatsApp</h3>
     <label class="row small"><input type="checkbox" id="pp-waActivo" ${p.waActivo ? 'checked' : ''} ${ro?'disabled':''}> Activar WhatsApp (solo después de configurar Meta y la función del servidor)</label>
     <div class="grid2" style="margin-top:10px">${f('waPlantillaDoc','Plantilla para enviar documentos','Nombre exacto aprobado en Meta','text')}${f('waPlantillaIdioma','Idioma de la plantilla','Ej. es','text')}</div>
+    <div class="grid2" style="margin-top:10px">${f('waCostoRespuesta','Costo aprox. por respuesta (24 h)','Se muestra en el aviso antes de enviar. Ej. USD 0,01. Vacío = aviso sin monto','text')}${f('waCostoPlantilla','Costo aprox. por plantilla','Se muestra en el aviso al enviar fuera de las 24 h. Vacío = aviso sin monto','text')}</div>
     <div class="grid2" style="margin-top:10px">${f('waPlantillaInicio','Plantilla para iniciar conversación','Nombre exacto aprobado en Meta, ej. inicio_lfl','text')}<div></div></div>
     <label class="f" style="margin-top:10px">Texto aprobado de la plantilla de inicio<span class="h">Copiá el cuerpo tal cual está aprobado en Meta, con sus variables {{1}}, {{2}}… La app pide completar cada variable antes de enviar.</span><textarea class="in" id="pp-waPlantillaInicioTexto" ${ro?'disabled':''} style="min-height:70px" placeholder="Hola {{1}}, te escribimos de LFL Hardcase por {{2}}. Respondé este mensaje para continuar la conversación.">${esc(p.waPlantillaInicioTexto || '')}</textarea></label>
     <label class="f" style="margin-top:10px">Respuesta automática<span class="h">Se manda cuando un cliente escribe por primera vez en el día. Vacío = sin respuesta automática.</span><textarea class="in" id="pp-waAutoRespuesta" ${ro?'disabled':''} style="min-height:70px">${esc(p.waAutoRespuesta || '')}</textarea></label>
@@ -1158,7 +1159,7 @@ async function saveParams(){
   const keys = ['tarifaHora','gastosMensuales','horasProductivasMes','desperdicioPct','margenObjetivo','margenMinimo','descuentoMax','redondeo','validezDias','anticipoPct','seguimientoDias','ivaPct'];
   const d = {}; keys.forEach(k => { const v = $('#pp-'+k).value; d[k] = v === '' ? null : pf(v); });
   ['empresaNombre','empresaRuc','empresaTelefono','empresaDireccion','empresaEmail','empresaWeb','empresaInstagram'].forEach(k => d[k] = $('#pp-' + k).value.trim()); d.condicionesPresupuesto = $('#pp-condicionesPresupuesto').value.trim();
-  d.waActivo = $('#pp-waActivo').checked; d.waPlantillaDoc = $('#pp-waPlantillaDoc').value.trim() || 'documento_lfl'; d.waPlantillaIdioma = $('#pp-waPlantillaIdioma').value.trim() || 'es'; d.waAutoRespuesta = $('#pp-waAutoRespuesta').value.trim(); d.waPlantillaInicio = $('#pp-waPlantillaInicio').value.trim(); d.waPlantillaInicioTexto = $('#pp-waPlantillaInicioTexto').value.trim();
+  d.waActivo = $('#pp-waActivo').checked; d.waPlantillaDoc = $('#pp-waPlantillaDoc').value.trim() || 'documento_lfl'; d.waPlantillaIdioma = $('#pp-waPlantillaIdioma').value.trim() || 'es'; d.waAutoRespuesta = $('#pp-waAutoRespuesta').value.trim(); d.waCostoPlantilla = $('#pp-waCostoPlantilla').value.trim(); d.waCostoRespuesta = $('#pp-waCostoRespuesta').value.trim(); d.waPlantillaInicio = $('#pp-waPlantillaInicio').value.trim(); d.waPlantillaInicioTexto = $('#pp-waPlantillaInicioTexto').value.trim();
   d.plazoEntrega = $('#pp-plazoEntrega').value; d.anticipoParaLiberar = $('#pp-anticipoParaLiberar').checked;
   d.modoFactura = $('#pp-modoFactura').value;
   d.establecimiento = $('#pp-establecimiento').value.trim(); d.puntoExpedicion = $('#pp-puntoExpedicion').value.trim(); d.ivaDefecto = +$('#pp-ivaDefecto').value;
@@ -4500,9 +4501,17 @@ function blobBase64(blob){ return new Promise((ok, mal) => { const r = new FileR
 async function waEnviarPDF(doc, nombreArchivo, dest){
   const tel = normTelWa(dest.tel);
   if (!/^\d{10,15}$/.test(tel)) { toast('El cliente no tiene un WhatsApp válido cargado (formato 595981…)'); return; }
-  const ok = await dialog('Enviar por WhatsApp', `Se envía <b>${esc(nombreArchivo)}</b> a <b>${esc(dest.nombre || '')}</b> (+${esc(tel)}).
-    <label class="f" style="margin-top:10px">Mensaje (opcional)<input class="in" id="wa-ley" value="${esc(dest.leyenda || '')}"></label>
-    <p class="small muted">Si el cliente no escribió en las últimas 24 h, WhatsApp manda la plantilla aprobada con el PDF adjunto.</p>`, 'Enviar', () => $('#wa-ley').value.trim());
+  // Aviso de costo: Meta cobra los dos casos. Dentro de las 24 h va como respuesta (cobrada desde el 1/10/2026);
+  // fuera de las 24 h, o si el cliente nunca escribió, sale como plantilla.
+  const abierta = waVentanaAbierta((S.wachats || []).find(c => c.tel === tel));
+  const costo = String((abierta ? P().waCostoRespuesta : P().waCostoPlantilla) || '').trim();
+  const monto = costo ? ` (aprox. <b>${esc(costo)}</b>)` : '';
+  const ok = await dialog(abierta ? 'Enviar por WhatsApp · con costo' : 'Enviar con plantilla · con costo', `Se envía <b>${esc(nombreArchivo)}</b> a <b>${esc(dest.nombre || '')}</b> (+${esc(tel)}).
+    ${abierta
+      ? `<div class="note warn" style="margin-top:10px">${IC.warn}<div>El cliente te escribió en las últimas 24 h, así que va como respuesta normal (no como plantilla). Desde el 1/10/2026 <b>Meta también cobra estas respuestas</b>${monto}.</div></div>
+    <label class="f" style="margin-top:10px">Mensaje (opcional)<input class="in" id="wa-ley" value="${esc(dest.leyenda || '')}"></label>`
+      : `<div class="note warn" style="margin-top:10px">${IC.warn}<div>El cliente no te escribió en las últimas 24 h (o nunca te escribió). El PDF sale con la plantilla aprobada y <b>Meta cobra ese envío</b>${monto}.</div></div>
+    <p class="small muted">Con plantilla no se incluye un mensaje propio: el cliente recibe el texto aprobado en Meta.</p>`}`, abierta ? 'Enviar (con costo)' : 'Enviar igual (con costo)', () => { const e = $('#wa-ley'); return e ? e.value.trim() : ''; });
   if (ok === false) return;
   toast('Enviando…');
   const r = await llamarWA({accion:'documento', tel, nombre:dest.nombre || '', descripcion:dest.descripcion || nombreArchivo, nombreArchivo, leyenda: typeof ok === 'string' ? ok : '', pdf: await blobBase64(doc.output('blob')), ref:dest.ref || null, clienteId:dest.clienteId || null});
@@ -4576,7 +4585,7 @@ function viewWhatsApp(){
         ${M.map(m => `<div style="align-self:${m.dir === 'out' ? 'flex-end' : 'flex-start'};max-width:78%;background:${m.dir === 'out' ? '#d9fdd3' : '#fff'};border-radius:8px;padding:6px 10px;box-shadow:0 1px 1px rgba(0,0,0,.08)">
           ${m.ctx ? waCitaHTML(m.ctx) : ''}${m.archivo ? waAdjHTML(m.archivo) : ''}<div style="white-space:pre-wrap;font-size:14px">${esc(waTextoVisible(m))}${m.archivoError ? ' <span class="small muted">(no se pudo guardar el archivo)</span>' : ''}</div>${m.archivo && m.dir === 'in' && S.mode === 'supa' ? `<button class="btn sm" style="margin:4px 0" onclick="waUsarComprobante('${esc(m.id)}')">💳 Usar como comprobante de cobro</button> <button class="btn sm" style="margin:4px 0" onclick="waUsarFactura('${esc(m.id)}')">🧾 Registrar como factura de compra</button>` : ''}<div class="small muted" style="text-align:right;font-size:11px">${abierta && m.waId && String(m.waId).startsWith('wamid.') ? `<a href="#" onclick="waResponder('${esc(m.waId)}');return false" style="float:left;text-decoration:none;color:#128c7e;font-weight:600;padding-right:10px">↩ Responder</a>` : ''}${fDT(m.at)}${m.dir === 'out' && m.por ? ' · ' + esc(nm(m.por)) : m.auto ? ' · automática' : ''}${tick(m)}</div></div>`).join('')}
       </div>
-      <div class="pad" style="border-top:1px solid var(--line);padding:10px">${abierta ? `${S.waResp ? waCitaHTML(S.waResp, true) : ''}<div class="row"><textarea class="in grow" id="wa-txt" rows="2" placeholder="Escribí una respuesta" oninput="S.waDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waEnviarTexto()}">${esc(S.waDraft)}</textarea><label class="btn" title="Enviar foto o PDF" style="cursor:pointer;font-size:18px;padding:0 12px;display:inline-flex;align-items:center">📎<input type="file" accept="image/*,application/pdf" style="display:none" onchange="waAdjuntar(this)"></label><button class="btn pri" onclick="waEnviarTexto()">Enviar</button></div>`
+      <div class="pad" style="border-top:1px solid var(--line);padding:10px">${abierta ? `${S.waResp ? waCitaHTML(S.waResp, true) : ''}<div class="row"><textarea class="in grow" id="wa-txt" rows="2" placeholder="Escribí una respuesta" oninput="S.waDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waEnviarTexto()}">${esc(S.waDraft)}</textarea><label class="btn" title="Enviar foto o PDF" style="cursor:pointer;font-size:18px;padding:0 12px;display:inline-flex;align-items:center">📎<input type="file" accept="image/*,application/pdf" style="display:none" onchange="waAdjuntar(this)"></label><button class="btn pri" onclick="waEnviarTexto()">Enviar</button></div><div class="small muted" style="margin-top:6px">💲 Cada mensaje que enviás tiene costo de Meta${String(P().waCostoRespuesta || '').trim() ? ` (aprox. ${esc(String(P().waCostoRespuesta).trim())} c/u)` : ''}.</div>`
         : `<div class="row" style="gap:10px;align-items:center"><div class="small muted grow">${sel.ultimoEntrante ? 'Pasaron más de 24 h desde el último mensaje del cliente' : 'El cliente todavía no escribió'}: WhatsApp no permite texto libre. Mandá la plantilla de inicio (cuando responda se abre el chat por 24 h) o un PDF (presupuesto, recibo).</div><button class="btn sm pri" onclick="waPlantillaInicio('${esc(sel.tel)}', '${esc(String(waNombre(sel)).replace(/'/g, ''))}')">📨 Enviar plantilla de inicio</button></div>`}</div>`
       : '<div class="empty" style="margin:auto">Elegí una conversación.</div>'}</div>
   </div>`;
@@ -4605,7 +4614,8 @@ async function waPlantillaInicio(tel, nombre, clienteId){
     <div class="small muted">Para +${esc(tel)}${nombre ? ' · ' + esc(nombre) : ''} · plantilla <b>${esc(p.waPlantillaInicio)}</b></div>
     ${vars.map((n, i) => `<label class="f">Variable {{${n}}}${i === 0 ? '<span class="h">Normalmente el nombre del cliente</span>' : ''}<input class="in wn-v" data-n="${n}" value="${i === 0 ? esc((nombre || '').split(' ')[0]) : ''}" oninput="waVistaPlantilla()"></label>`).join('')}
     ${txt ? `<div class="small">Vista previa:</div><div id="wn-vista" style="white-space:pre-wrap;background:#d9fdd3;border-radius:8px;padding:8px 10px;font-size:14px">${esc(vistaDe({1:(nombre || '').split(' ')[0]}))}</div>` : '<div class="note warn small">No cargaste el texto de la plantilla en Configuración: se envía sin variables.</div>'}
-    <p class="small muted" style="margin:0">Cuando el cliente responda se abre la conversación por 24 h y ya podés escribir libre.</p></div>`, 'Enviar', () => {
+    <div class="note warn">${IC.warn}<div>La plantilla de inicio es un mensaje que <b>Meta cobra</b>${String(p.waCostoPlantilla || '').trim() ? ` (aprox. <b>${esc(String(p.waCostoPlantilla).trim())}</b>)` : ''}.</div></div>
+    <p class="small muted" style="margin:0">Cuando el cliente responda se abre la conversación por 24 h y ya podés escribir libre.</p></div>`, 'Enviar (con costo)', () => {
       const vals = {}; let falta = false; document.querySelectorAll('.wn-v').forEach(e => { vals[e.dataset.n] = e.value.trim(); if (!vals[e.dataset.n]) falta = true; });
       if (falta) { toast('Completá todas las variables'); return false; } return vals; });
   if (!r) return;
@@ -4648,7 +4658,8 @@ async function waAdjuntar(input){
   } catch (e) { toast(e.message); return; }
   const t = $('#wa-txt'), borrador = t ? t.value.trim() : '';
   const r = await dialog(esPDF ? 'Enviar PDF' : 'Enviar foto', `${S.waResp ? waCitaHTML(S.waResp) : ''}${esPDF ? `<p style="margin-top:0">📄 <b>${esc(file.name)}</b></p>` : `<img src="${vista}" style="display:block;max-width:100%;max-height:50vh;margin:0 auto 10px;border-radius:8px">`}
-    <label class="f">Mensaje (opcional)<input class="in" id="wa-adj-ley" value="${esc(borrador)}"></label>`, 'Enviar', () => $('#wa-adj-ley').value.trim());
+    <div class="note warn" style="margin-bottom:10px">${IC.warn}<div>Desde el 1/10/2026 <b>Meta cobra cada mensaje que enviás</b>, también dentro de las 24 h${String(P().waCostoRespuesta || '').trim() ? ` (aprox. <b>${esc(String(P().waCostoRespuesta).trim())}</b>)` : ''}.</div></div>
+    <label class="f">Mensaje (opcional)<input class="in" id="wa-adj-ley" value="${esc(borrador)}"></label>`, 'Enviar (con costo)', () => $('#wa-adj-ley').value.trim());
   if (vista) setTimeout(() => URL.revokeObjectURL(vista), 1000);
   if (r === null || r === undefined || r === false) return;
   toast('Enviando…');
