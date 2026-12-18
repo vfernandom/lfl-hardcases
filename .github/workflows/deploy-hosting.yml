@@ -1,6 +1,7 @@
 # Publica automáticamente en el hosting de LFL cada vez que hay cambios en main.
 #   - Web de LFL      -> https://lflhardcase.com.py          (public_html/)
 #   - LFL Gestión     -> https://gestion.lflhardcase.com.py  (public_html/gestion/)
+#   - Configurador    -> https://lflhardcase.com.py/configurador/ (public_html/configurador/)
 #
 # Requiere 3 secretos en GitHub (Settings -> Secrets and variables -> Actions):
 #   FTP_SERVER    ej. ftp.lflhardcase.com.py
@@ -14,6 +15,7 @@ on:
     paths:
       - "index.html"
       - "privacidad.html"
+      - "configurador/**"
       - "0*_*.png"
       - "sistema.html"
       - "plantilla_catalogo_LFL.xlsx"

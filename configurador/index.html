@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Armá tu hard case · LFL Hard Case</title>
+<meta name="description" content="Armá tu hard case a medida con LFL Hard Case: elegí el tipo, las medidas y los detalles, y mandanos el pedido por WhatsApp para cotizar.">
+<meta property="og:title" content="Armá tu hard case · LFL Hard Case">
+<meta property="og:description" content="Elegí tu case, rack o baúl a medida y mandanos el pedido por WhatsApp.">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&display=swap" rel="stylesheet">
+<style>
+/* Las opciones de interior, color, ruedas, manijas y extras están en OPTS, dentro del script. El número de WhatsApp está en WA, al principio del script. */
+:root{color-scheme:dark;--bg:#0d0d0f;--panel:#17171b;--panel2:#1f1f25;--line:#2e2e36;--ink:#f4f4f6;--muted:#a9a9b3;--red:#e63946;--red2:#c22a36;--ok:#3ecf8e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip;padding-bottom:96px}
+h1,h2,h3,p{margin:0}
+a{color:inherit}
+header{background:radial-gradient(120% 90% at 50% 0%,#2a0e12 0%,var(--bg) 70%);padding:22px 16px 26px;text-align:center;border-bottom:3px solid var(--red)}
+header img{width:132px;height:auto;display:block;margin:0 auto 10px}
+h1{font-size:clamp(32px,8vw,50px);line-height:1.05;font-weight:900}
+.sub{color:var(--muted);margin:10px auto 0;max-width:520px}
+main{max-width:860px;margin:0 auto;padding:8px 16px}
+section{padding:22px 0;border-bottom:1px solid var(--line)}
+h2{font-size:21px;font-weight:800;margin-bottom:4px}
+.hint{color:var(--muted);font-size:14px;margin-bottom:14px}
+.types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(min-width:640px){.types{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.types label{display:block;background:var(--panel);border:2px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;position:relative}
+.types input{position:absolute;opacity:0;pointer-events:none}
+.types img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;background:#fff}
+.types .ph{display:grid;place-items:center;aspect-ratio:3/2;background:repeating-linear-gradient(45deg,#1b1b20 0 10px,#222229 10px 20px);color:var(--red);font-weight:900;font-size:40px}
+.types b{display:block;padding:9px 10px 2px;font-size:15px;line-height:1.2}
+.types span{display:block;padding:0 10px 10px;font-size:13px;color:var(--muted);line-height:1.3}
+.types label:has(input:checked){border-color:var(--red);box-shadow:0 0 0 3px rgba(230,57,70,.25)}
+.types label:has(input:checked)::after{content:"✓";position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-weight:900}
+.types label:has(input:focus-visible){outline:3px solid #fff;outline-offset:2px}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:480px){.two{grid-template-columns:1fr}}
+.field{display:block;margin-bottom:12px}
+.field>span{display:block;font-size:14px;font-weight:600;margin-bottom:5px}
+.field small{color:var(--muted);font-weight:400}
+input[type=text],input[type=tel],input[type=number],input[type=date],select,textarea{width:100%;min-height:46px;font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+textarea{min-height:96px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,.send:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{position:relative;cursor:pointer}
+.chips input{position:absolute;opacity:0;pointer-events:none}
+.chips span{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:15px}
+.chips input:checked+span{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.chips input:focus-visible+span{outline:3px solid #fff;outline-offset:2px}
+.check{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer;font-size:15px}
+.check input{width:22px;height:22px;accent-color:var(--red);flex:none}
+.group{margin-bottom:16px}
+.group>p{font-size:14px;font-weight:600;margin-bottom:8px}
+#sizeBox[hidden],#dims[hidden]{display:none}
+.summary{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--red);border-radius:10px;padding:14px 16px;white-space:pre-wrap;font-size:15px;line-height:1.5}
+.err{color:#ff8a93;font-size:14px;margin-top:10px;min-height:1em}
+.send{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;border-radius:10px;background:var(--red);color:#fff;font-weight:800;font-size:17px;text-decoration:none;border:0;cursor:pointer}
+.send:hover{background:var(--red2)}
+.send svg{width:22px;height:22px;fill:#fff}
+.alt{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:12px;font-size:14px;color:var(--muted)}
+.ghost{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(13,13,15,.94);border-top:1px solid var(--line);backdrop-filter:blur(6px)}
+.bar .in{max-width:860px;margin:0 auto;display:flex;gap:12px;align-items:center}
+.bar .pick{flex:1;font-size:13px;color:var(--muted);line-height:1.3;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.bar .send{width:auto;padding:0 18px;min-height:48px;font-size:15px;flex:none}
+.ref{margin-top:16px;background:#fff;border-radius:12px;overflow:hidden;border:2px solid var(--red)}
+.ref[hidden],.mini[hidden],#barImg[hidden]{display:none}
+.track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.track::-webkit-scrollbar{display:none}
+.track img{flex:0 0 100%;width:100%;aspect-ratio:4/3;object-fit:contain;scroll-snap-align:center;display:block;padding:10px}
+.refbar{display:flex;gap:10px;align-items:center;background:var(--panel2);padding:10px 12px}
+.refbar p{flex:1;font-size:14px;line-height:1.35}
+.refbar p b{color:var(--red)}
+.nav{display:flex;gap:6px;flex:none}
+.nav[hidden]{display:none}
+.nav button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:24px;line-height:1;cursor:pointer}
+.mini{display:flex;gap:12px;align-items:center;margin:12px 0 0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px}
+.mini img{width:96px;height:72px;object-fit:contain;background:#fff;border-radius:6px;flex:none}
+.mini figcaption{font-size:14px;color:var(--muted);line-height:1.35}
+#barImg{width:56px;height:46px;object-fit:contain;background:#fff;border-radius:6px;flex:none;cursor:zoom-in}
+.track img,.mini img{cursor:zoom-in}
+.zoomhint{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+@media(max-width:640px){
+.ref{margin:16px -16px 0;border-radius:0;border-left:0;border-right:0}
+.track img{aspect-ratio:1/1;padding:4px}
+.mini{flex-direction:column;align-items:stretch;gap:8px}
+.mini img{width:100%;height:auto;aspect-ratio:4/3}
+}
+.lb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:flex;flex-direction:column}
+.lb[hidden]{display:none}
+.lb .top{display:flex;justify-content:flex-end;padding:calc(8px + env(safe-area-inset-top)) 8px 8px}
+.lb .x{width:48px;height:48px;border-radius:50%;border:1px solid #444;background:#1b1b20;color:#fff;font-size:28px;line-height:1;cursor:pointer}
+.lb .pic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.lb .pic img{max-width:100%;max-height:100%;object-fit:contain;background:#fff;border-radius:6px}
+.lb .bot{display:flex;gap:10px;align-items:center;padding:10px 12px calc(12px + env(safe-area-inset-bottom));color:#ddd;font-size:14px;line-height:1.35}
+.lb .bot p{flex:1}
+footer{max-width:860px;margin:0 auto;padding:22px 16px;text-align:center;color:var(--muted);font-size:14px}
+footer strong{display:block;color:var(--red);font-size:20px;font-weight:900;text-transform:uppercase;margin-top:6px}
+@media(prefers-reduced-motion:no-preference){.types label,.chips span{transition:border-color .15s,background .15s}}
+</style>
+</head>
+<body>
+<header>
+<img src="logo.png" alt="LFL Hard Case, hecho para durar">
+<h1>Armá tu hard case</h1>
+<p class="sub">Elegí el tipo, las medidas y los detalles. Te mandamos el presupuesto por WhatsApp. Fabricamos a medida en Paraguay y enviamos a todo el país.</p>
+</header>
+
+<main>
+<form id="f" novalidate>
+
+<section>
+<h2>Qué necesitás</h2>
+<p class="hint">Tocá el que más se parece. Todos se hacen a la medida de tu equipo.</p>
+<div class="types" id="types"></div>
+<div id="sizeBox" hidden style="margin-top:14px">
+<label class="field"><span id="sizeLbl">Tamaño</span><select id="size"></select></label>
+</div>
+<div class="ref" id="ref" hidden>
+<div class="track" id="track" tabindex="0" aria-label="Fotos de referencia"></div>
+<div class="refbar"><p id="refCap"></p><span class="nav" id="refNav"><button type="button" id="prev" aria-label="Foto anterior">‹</button><button type="button" id="next" aria-label="Foto siguiente">›</button></span></div>
+</div>
+</section>
+
+<section>
+<h2>Medidas internas</h2>
+<p class="hint">El espacio libre adentro, en milímetros. Medí tu equipo y sumá unos milímetros de margen.</p>
+<label class="check"><input type="checkbox" id="noDims"> No tengo las medidas, mando fotos del equipo por WhatsApp</label>
+<div id="dims">
+<div class="row">
+<label class="field"><span>Largo</span><input type="number" id="largo" inputmode="numeric" min="0" placeholder="mm"></label>
+<label class="field"><span>Ancho</span><input type="number" id="ancho" inputmode="numeric" min="0" placeholder="mm"></label>
+<label class="field"><span>Alto</span><input type="number" id="alto" inputmode="numeric" min="0" placeholder="mm"></label>
+</div>
+</div>
+</section>
+
+<section>
+<h2>Interior</h2>
+<p class="hint">Cómo va sujeto tu equipo adentro.</p>
+<div class="chips" id="interior"></div>
+<figure class="mini" id="intRef" hidden><img alt="" role="button" tabindex="0"><figcaption></figcaption></figure>
+</section>
+
+<section>
+<h2>Terminación</h2>
+<div class="group"><p>Color exterior</p><div class="chips" id="color"></div></div>
+<div class="group"><p>Ruedas</p><div class="chips" id="ruedas"></div><figure class="mini" id="rueRef" hidden><img alt="" role="button" tabindex="0"><figcaption></figcaption></figure></div>
+<div class="group"><p>Manijas</p><div class="chips" id="manijas"></div></div>
+<div class="group"><p>Extras <small style="color:var(--muted);font-weight:400">(podés elegir varios)</small></p><div class="chips" id="extras"></div></div>
+</section>
+
+<section>
+<h2>Tu equipo</h2>
+<label class="field"><span>Qué vas a guardar</span><textarea id="equipo" placeholder="Ej.: consola Behringer X32 con su fuente y cables"></textarea></label>
+<div class="two">
+<label class="field"><span>Cantidad</span><input type="number" id="cant" inputmode="numeric" min="1" value="1"></label>
+<label class="field"><span>Para cuándo lo necesitás <small>(opcional)</small></span><input type="date" id="fecha"></label>
+</div>
+</section>
+
+<section>
+<h2>Tus datos</h2>
+<div class="two">
+<label class="field"><span>Nombre</span><input type="text" id="nombre" autocomplete="name"></label>
+<label class="field"><span>Ciudad</span><input type="text" id="ciudad" autocomplete="address-level2"></label>
+</div>
+<label class="field"><span>Empresa o RUC <small>(opcional, si necesitás factura)</small></span><input type="text" id="empresa" autocomplete="organization"></label>
+</section>
+
+<section style="border-bottom:0">
+<h2>Tu pedido</h2>
+<p class="hint">Revisalo y envialo. Te respondemos por WhatsApp con el presupuesto.</p>
+<div class="summary" id="sum"></div>
+<p class="err" id="err" role="alert"></p>
+<a class="send" id="send" href="#" target="_blank" rel="noopener">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2l-.5-.3z"/></svg>
+Enviar pedido por WhatsApp</a>
+<div class="alt"><button type="button" class="ghost" id="copy">Copiar pedido</button><span id="waTxt"></span></div>
+</section>
+
+</form>
+</main>
+<div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Foto ampliada">
+<div class="top"><button type="button" class="x" id="lbX" aria-label="Cerrar">×</button></div>
+<div class="pic" id="lbPic"><img id="lbImg" alt="Foto ampliada de un trabajo real de LFL"></div>
+<div class="bot"><p id="lbCap"></p><span class="nav" id="lbNav"><button type="button" id="lbPrev" aria-label="Foto anterior">‹</button><button type="button" id="lbNext" aria-label="Foto siguiente">›</button></span></div>
+</div>
+
+<footer>LFL Hard Case · Ciudad del Este, Paraguay<strong>¡Hechos para durar!</strong></footer>
+
+<div class="bar"><div class="in"><img id="barImg" alt="" hidden><p class="pick" id="pick">Elegí el tipo de estuche</p><a class="send" id="send2" href="#tu-pedido">Ver mi pedido</a></div></div>
+
+<script>
+{
+// Número de WhatsApp de LFL, solo dígitos con 595 al inicio.
+const WA = '595987750000';
+
+// Fotos reales de trabajos de LFL (carpeta real/).
+const P = n => 'real/' + n + '.jpg';
+const TYPES = [
+  {id:'t-medida', name:'Case a medida', note:'Para cualquier equipo', img:null, refs:['tecladoa','consola','maletab','baulchico']},
+  {id:'t-rack', name:'Rack de periféricos', note:'Para equipos de 19"', img:'rack8a', size:{lbl:'Unidades de rack', opts:['4U','8U','12U','Otra medida']},
+    refsBy:{'4U':['rack4a','rack4b'], '8U':['rack8a','rack8b'], '12U':['rack12a','rack12b'], 'Otra medida':['rack4a','rack8a','rack12a']}},
+  {id:'t-baul', name:'Baúl', note:'Accesorios, cables, repuestos', img:'baulmediano', size:{lbl:'Tamaño del baúl', opts:['Chico','Mediano','Grande (con ruedas)']},
+    refsBy:{'Chico':['baulchico'], 'Mediano':['baulmediano'], 'Grande (con ruedas)':['baulgrande']}},
+  {id:'t-consola', name:'Case consola', note:'Mesa de sonido o controlador DJ', img:'consola', refs:['consola']},
+  {id:'t-teclado', name:'Case teclado', note:'Interior acolchado', img:'tecladoa', refs:['tecladoa','tecladob']},
+  {id:'t-maleta', name:'Case maleta', note:'Con manija, para llevar a mano', img:'maletaa', refs:['maletaa','maletab']}
+];
+// Foto de referencia para algunas opciones de interior y ruedas.
+const OPT_REF = {
+  'Espuma lisa acolchada': ['maletab', 'Espuma acolchada como en este case maleta.'],
+  'Alfombrado': ['rack8a', 'Interior alfombrado como en este rack 8U.'],
+  'Con divisiones': ['tecladoa', 'Con un compartimento aparte, como en este case teclado.'],
+  '4 ruedas, 2 con freno': ['baulgrande', 'Ruedas con freno como en este baúl grande.']
+};
+const OPTS = {
+  interior:{type:'radio', items:['Espuma cortada a la forma del equipo','Espuma lisa acolchada','Alfombrado','Con divisiones','No sé, que me recomienden']},
+  color:{type:'radio', items:['Negro','Otro color (a consultar)']},
+  ruedas:{type:'radio', items:['Sin ruedas','4 ruedas, 2 con freno']},
+  manijas:{type:'radio', items:['Laterales empotradas','Manija arriba tipo maleta','Laterales y arriba']},
+  extras:{type:'checkbox', items:['Cierre con candado','Tapa desmontable','Compartimento para cables']}
+};
+const DEF = {interior:4, color:0, ruedas:0, manijas:0};
+
+const $ = i => document.getElementById(i);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+$('types').innerHTML = TYPES.map(t => `<label><input type="radio" name="tipo" id="${t.id}" value="${t.id}">${t.img ? `<img src="${P(t.img)}" alt="${esc(t.name)} hecho por LFL" loading="lazy">` : '<div class="ph" aria-hidden="true">LFL</div>'}<b>${esc(t.name)}</b><span>${esc(t.note)}</span></label>`).join('');
+for (const [k, o] of Object.entries(OPTS)) {
+  $(k).innerHTML = o.items.map((it, i) => `<label><input type="${o.type}" name="${k}" id="${k}-${i}" value="${esc(it)}"${DEF[k] === i ? ' checked' : ''}><span>${esc(it)}</span></label>`).join('');
+}
+document.querySelector('section:last-of-type').id = 'tu-pedido';
+
+const tipo = () => TYPES.find(t => document.querySelector('input[name=tipo]:checked')?.value === t.id);
+const val = n => document.querySelector(`input[name=${n}]:checked`)?.value || '';
+const vals = n => [...document.querySelectorAll(`input[name=${n}]:checked`)].map(e => e.value);
+
+let lastType = null;
+function syncSize() {
+  const t = tipo();
+  if (!t || t === lastType) return;
+  lastType = t;
+  const box = $('sizeBox');
+  if (t.size) {
+    const keep = $('size').value;
+    $('sizeLbl').textContent = t.size.lbl;
+    $('size').innerHTML = t.size.opts.map(o => `<option>${esc(o)}</option>`).join('');
+    if (t.size.opts.includes(keep)) $('size').value = keep;
+    box.hidden = false;
+  } else box.hidden = true;
+  if (t.id === 't-baul' && $('size').value.startsWith('Grande')) $('ruedas-1').checked = true;
+}
+
+let refKey = '', refList = [];
+function syncRef() {
+  const t = tipo();
+  const sz = t?.size ? $('size').value : '';
+  const key = t ? t.id + '|' + sz : '';
+  if (key === refKey) return;
+  refKey = key;
+  if (!t) { $('ref').hidden = true; $('barImg').hidden = true; return; }
+  refList = (t.refsBy ? t.refsBy[sz] : t.refs) || [];
+  const label = sz === 'Otra medida' ? t.name + ' de 4U, 8U y 12U' : t.name + (sz ? ' ' + sz.replace(' (con ruedas)', ' con ruedas').toLowerCase().replace(/^(\d+)u$/, '$1U') : '');
+  $('track').innerHTML = refList.map((n, i) => `<img src="${P(n)}" alt="Foto ${i + 1} de un trabajo real de LFL" ${i ? 'loading="lazy"' : ''}>`).join('');
+  $('track').scrollLeft = 0;
+  $('refCap').dataset.base = t.id === 't-medida' ? 'Algunos <b>trabajos reales de LFL</b>. El tuyo se diseña para tu equipo.' : `<b>Trabajo real de LFL:</b> ${esc(label)}. El tuyo se hace a la medida de tu equipo.`;
+  $('refNav').hidden = refList.length < 2;
+  setCap(0);
+  $('ref').hidden = !refList.length;
+  $('barImg').src = P(refList[0] || t.img);
+  $('barImg').hidden = !refList.length;
+}
+function setCap(i) {
+  $('refCap').innerHTML = $('refCap').dataset.base + (refList.length > 1 ? ` <span style="color:var(--muted)">(${i + 1} de ${refList.length})</span>` : '') + '<span class="zoomhint">Tocá la foto para verla grande.</span>';
+}
+function curIdx() {
+  const tr = $('track');
+  return Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth));
+}
+function go(d) {
+  const tr = $('track');
+  const i = Math.min(refList.length - 1, Math.max(0, curIdx() + d));
+  tr.children[i]?.scrollIntoView({behavior: 'smooth', block: 'nearest', inline: 'center'});
+}
+function syncMini(id, choice) {
+  const fig = $(id), r = OPT_REF[choice];
+  fig.hidden = !r;
+  if (r) { fig.querySelector('img').src = P(r[0]); fig.querySelector('img').alt = 'Foto de referencia de un trabajo de LFL'; fig.querySelector('figcaption').innerHTML = esc(r[1]) + '<span class="zoomhint">Tocá la foto para verla grande.</span>'; }
+}
+
+function fmtDate(v) {
+  if (!v) return '';
+  const [y, m, d] = v.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function build() {
+  const t = tipo();
+  const L = [];
+  let tl = t ? t.name : '';
+  if (t?.size) tl += ` (${$('size').value})`;
+  L.push('Tipo: ' + (tl || 'sin elegir'));
+  if ($('noDims').checked) L.push('Medidas internas: no las tengo, mando fotos del equipo');
+  else {
+    const d = [$('largo').value, $('ancho').value, $('alto').value];
+    L.push('Medidas internas: ' + (d.some(x => x) ? d.map(x => x || '?').join(' × ') + ' mm (largo × ancho × alto)' : 'sin cargar'));
+  }
+  L.push('Interior: ' + val('interior'));
+  L.push('Color: ' + val('color'));
+  L.push('Ruedas: ' + val('ruedas'));
+  L.push('Manijas: ' + val('manijas'));
+  const ex = vals('extras');
+  if (ex.length) L.push('Extras: ' + ex.join(', '));
+  L.push('Cantidad: ' + (Math.max(1, parseInt($('cant').value, 10) || 1)));
+  const eq = $('equipo').value.trim();
+  if (eq) L.push('Equipo: ' + eq);
+  if ($('fecha').value) L.push('Lo necesito para: ' + fmtDate($('fecha').value));
+  const C = [];
+  if ($('nombre').value.trim()) C.push('Nombre: ' + $('nombre').value.trim());
+  if ($('ciudad').value.trim()) C.push('Ciudad: ' + $('ciudad').value.trim());
+  if ($('empresa').value.trim()) C.push('Empresa/RUC: ' + $('empresa').value.trim());
+  const body = L.map(x => '• ' + x).join('\n') + (C.length ? '\n\n' + C.join('\n') : '');
+  const msg = 'Hola LFL Hard Case, quiero cotizar un estuche:\n\n' + body + '\n\nSi les sirve, les mando fotos del equipo por acá.';
+  return {t, tl, body, msg};
+}
+
+function missing(b) {
+  const m = [];
+  if (!b.t) m.push('el tipo de estuche');
+  if (!$('noDims').checked && !($('largo').value && $('ancho').value && $('alto').value) && b.t?.id !== 't-rack') m.push('las tres medidas (o marcá que mandás fotos)');
+  if (!$('equipo').value.trim()) m.push('qué vas a guardar');
+  if (!$('nombre').value.trim()) m.push('tu nombre');
+  return m;
+}
+
+function render() {
+  syncSize();
+  syncRef();
+  syncMini('intRef', val('interior'));
+  syncMini('rueRef', val('ruedas'));
+  $('dims').hidden = $('noDims').checked;
+  const b = build();
+  $('sum').textContent = b.body;
+  $('send').href = 'https://wa.me/' + WA + '?text=' + encodeURIComponent(b.msg);
+  $('pick').textContent = b.tl ? b.tl + ($('noDims').checked ? ' · con fotos' : ($('largo').value ? ` · ${$('largo').value}×${$('ancho').value || '?'}×${$('alto').value || '?'} mm` : '')) : 'Elegí el tipo de estuche';
+  if ($('err').textContent && !missing(b).length) $('err').textContent = '';
+}
+
+$('waTxt').textContent = 'o escribinos al +' + WA.replace(/^(\d{3})(\d{3})(\d{3})(\d+)$/, '$1 $2 $3 $4');
+$('f').addEventListener('input', render);
+$('f').addEventListener('change', render);
+$('f').addEventListener('submit', e => e.preventDefault());
+$('prev').addEventListener('click', () => go(-1));
+$('next').addEventListener('click', () => go(1));
+$('track').addEventListener('scroll', () => setCap(curIdx()), {passive: true});
+// Foto ampliada a pantalla completa.
+let lbList = [], lbI = 0, lbFrom = null;
+function lbShow() {
+  $('lbImg').src = P(lbList[lbI]);
+  $('lbCap').textContent = 'Trabajo real de LFL' + (lbList.length > 1 ? ` (${lbI + 1} de ${lbList.length})` : '') + '. Tocá afuera o la × para cerrar.';
+  $('lbNav').hidden = lbList.length < 2;
+}
+function lbOpen(list, i, from) {
+  if (!list.length) return;
+  lbList = list; lbI = i; lbFrom = from || null;
+  lbShow();
+  $('lb').hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('lbX').focus();
+}
+function lbClose() {
+  $('lb').hidden = true;
+  document.body.style.overflow = '';
+  lbFrom?.focus?.();
+}
+function lbGo(d) { lbI = (lbI + d + lbList.length) % lbList.length; lbShow(); }
+$('lbX').addEventListener('click', lbClose);
+$('lbPrev').addEventListener('click', () => lbGo(-1));
+$('lbNext').addEventListener('click', () => lbGo(1));
+$('lbPic').addEventListener('click', e => { if (e.target !== $('lbImg')) lbClose(); });
+document.addEventListener('keydown', e => {
+  if ($('lb').hidden) return;
+  if (e.key === 'Escape') lbClose();
+  if (e.key === 'ArrowLeft') lbGo(-1);
+  if (e.key === 'ArrowRight') lbGo(1);
+});
+$('track').addEventListener('click', e => { if (e.target.tagName === 'IMG') lbOpen(refList, [...$('track').children].indexOf(e.target), e.target); });
+$('barImg').addEventListener('click', () => lbOpen(refList, curIdx(), $('barImg')));
+['intRef', 'rueRef'].forEach(id => {
+  const img = $(id).querySelector('img');
+  const open = () => { const n = img.getAttribute('src').replace(/^real\/|\.jpg$/g, ''); lbOpen([n], 0, img); };
+  img.addEventListener('click', open);
+  img.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+});
+$('track').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } });
+
+$('send').addEventListener('click', e => {
+  const b = build();
+  const m = missing(b);
+  if (m.length) {
+    e.preventDefault();
+    $('err').textContent = 'Falta completar: ' + m.join(', ') + '.';
+  }
+});
+
+$('copy').addEventListener('click', async () => {
+  const b = build();
+  try { await navigator.clipboard.writeText(b.msg); $('copy').textContent = 'Copiado'; }
+  catch { $('copy').textContent = 'No se pudo copiar'; }
+  setTimeout(() => { $('copy').textContent = 'Copiar pedido'; }, 2000);
+});
+
+render();
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 """Arma los archivos que se publican en el hosting (lflhardcase.com.py).
 
 dist/site/     -> public_html/          (web de LFL: index.html + fotos)
+dist/site/configurador/ -> public_html/configurador/  (configurador de pedidos para clientes)
 dist/gestion/  -> public_html/gestion/  (sistema.html renombrado a "LFL Gestión")
 
 Si algún texto de marca ya no aparece en sistema.html, el script falla a propósito
@@ -17,6 +18,7 @@ GESTION = DIST / "gestion"
 
 SITE_FILES = ["index.html", "privacidad.html"] + sorted(p.name for p in ROOT.glob("0[1-9]_*.png"))
 GESTION_EXTRA = ["plantilla_catalogo_LFL.xlsx"]
+CONFIGURADOR = ROOT / "configurador"
 
 REPLACEMENTS = [
     (
@@ -60,6 +62,10 @@ def main() -> int:
 
     for name in SITE_FILES:
         shutil.copy2(ROOT / name, SITE / name)
+
+    # Configurador de pedidos: se publica tal cual en lflhardcase.com.py/configurador/
+    if CONFIGURADOR.is_dir():
+        shutil.copytree(CONFIGURADOR, SITE / "configurador")
 
     html = (ROOT / "sistema.html").read_text(encoding="utf-8")
     missing = []
