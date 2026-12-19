@@ -16,6 +16,8 @@ on:
       - "index.html"
       - "privacidad.html"
       - "configurador/**"
+      - "logo.png"
+      - "fotos/**"
       - "0*_*.png"
       - "sistema.html"
       - "plantilla_catalogo_LFL.xlsx"

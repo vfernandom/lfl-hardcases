@@ -1,6 +1,6 @@
 """Arma los archivos que se publican en el hosting (lflhardcase.com.py).
 
-dist/site/     -> public_html/          (web de LFL: index.html + fotos)
+dist/site/     -> public_html/          (web de LFL: index.html, logo.png y fotos/)
 dist/site/configurador/ -> public_html/configurador/  (configurador de pedidos para clientes)
 dist/gestion/  -> public_html/gestion/  (sistema.html renombrado a "LFL Gestión")
 
@@ -62,6 +62,12 @@ def main() -> int:
 
     for name in SITE_FILES:
         shutil.copy2(ROOT / name, SITE / name)
+
+    # Logo y fotos reales de la web (index.html usa logo.png y fotos/)
+    if (ROOT / "logo.png").is_file():
+        shutil.copy2(ROOT / "logo.png", SITE / "logo.png")
+    if (ROOT / "fotos").is_dir():
+        shutil.copytree(ROOT / "fotos", SITE / "fotos")
 
     # Configurador de pedidos: se publica tal cual en lflhardcase.com.py/configurador/
     if CONFIGURADOR.is_dir():
