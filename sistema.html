@@ -1008,7 +1008,7 @@ function renderLayer(){
           <div class="row" style="justify-content:space-between;grid-column:1/-1;font-family:var(--fh);font-size:24px;font-weight:700"><span>Total a cobrar <span class="small muted" style="font-family:var(--fb);font-weight:600">IVA incl.</span></span><span class="num">${gs(c.precio + c.iva)}</span></div>`
           : `<div class="row" style="justify-content:space-between;font-family:var(--fh);font-size:24px;font-weight:700"><span>Precio</span><span class="num">${gs(c.precio)}</span></div>`}
           ${monVer(ver) ? `<div class="row" style="justify-content:space-between;grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px"><span><b>Precio para el cliente</b><div class="small muted">${MONEDAS[ver.moneda].n} · cotización ₲ ${fmtN(ver.tc, 2)}${ver.tcFecha ? ' · ' + esc(ver.tcFecha) : ''}</div></span><b class="num" style="font-size:20px">${fmtME(me2(totalGsVer(ver), ver.tc), ver.moneda)}</b></div>` : ''}
-        </div>` : `<div class="note warn" style="margin-top:12px">${IC.warn}<div>Sin cálculo completo todavía.</div></div>`}
+        </div>${desgloseHTML(ver)}` : `<div class="note warn" style="margin-top:12px">${IC.warn}<div>Sin cálculo completo todavía.</div></div>`}
         ${ver.notas ? `<p class="small" style="margin:12px 0 0"><b>Notas:</b> ${esc(ver.notas)}</p>` : ''}
       </div>` : ''}
       ${ver && c && c.precio ? `<div class="card pad"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Texto para el cliente</h3>
@@ -1023,6 +1023,47 @@ function renderLayer(){
     </div></div></div>`;
   L.innerHTML = html;
   const dr = L.querySelector('.drawer'); if (dr) dr.scrollTop = scroll;
+}
+/* Desglose interno de costos de una versión guardada. Solo muestra: no recalcula ni guarda nada.
+   "Suma al precio" = lo que esa línea agrega al precio sin IVA: costo × (1 + desperdicio) ÷ (1 − margen). */
+function desgloseHTML(ver){
+  const c = ver && ver.calc; if (!c || !c.costo) return '';
+  const Pr = ver.params || {};
+  const d = (+Pr.desperdicioPct || 0)/100;
+  const m = Math.min(Math.max(+ver.margen || 0, 0), 95)/100;
+  const tar = +Pr.tarifaHora || 0;
+  const gh = (+Pr.horasProductivasMes || 0) > 0 ? (+Pr.gastosMensuales || 0)/(+Pr.horasProductivasMes) : 0;
+  const suma = x => x/(1 - m);
+  const fq = n => fmtN(n, Number.isInteger(+n) ? 0 : 2);
+  const td = (s, cls) => `<td class="${cls || ''}">${s}</td>`;
+  const items = (ver.items || []).map(it => {
+    const q = +it.cantidad || 0, fijo = +it.precioUnit > 0;
+    const lin = (it.lineas || []).filter(l => (+l.cant || 0) && (+l.precio || 0));
+    if (!lin.length && !(+it.horas) && !fijo) return '';
+    const rows = lin.map(l => { const sub = (+l.precio || 0)*(+l.cant || 0)*q;
+      return `<tr>${td(esc(l.nombre))}${td(`${fq((+l.cant||0)*q)} ${esc(l.unidad || '')}`, 'r num')}${td(gs(l.precio), 'r num hide-m')}${td(gs(sub), 'r num')}${td(fijo ? '<span class="small muted">precio fijo</span>' : gs(suma(sub*(1 + d))), 'r num')}</tr>`; }).join('');
+    const msub = lin.reduce((s, l) => s + (+l.precio || 0)*(+l.cant || 0), 0)*q;
+    return `<tr><td colspan="5" style="background:#f7f6f3"><b>${esc(it.codigo === 'A medida' ? (it.nombre || 'Case a medida') : it.codigo + ' · ' + (it.nombre || ''))}</b>${it.medidas ? ` <span class="small muted">${esc(it.medidas)}</span>` : ''} <span class="small muted">· ${fq(q)} u${+it.horas ? ` · ${fmtN((+it.horas)*q, 2)} h` : ''}${fijo ? ` · precio de venta cargado ${gs(it.precioUnit)}/u, sin margen` : ''}</span></td></tr>
+      ${rows}${lin.length ? `<tr><td colspan="3" class="r small muted hide-m">Materiales de este producto</td><td class="r num"><b>${gs(msub)}</b></td><td class="r num">${fijo ? '' : `<b>${gs(suma(msub*(1 + d)))}</b>`}</td></tr>` : ''}`;
+  }).join('');
+  const fila = (n, det, v, s, strong) => `<tr><td>${strong ? `<b>${n}</b>` : n}${det ? `<div class="small muted">${det}</div>` : ''}</td><td class="r num">${strong ? `<b>${gs(v)}</b>` : gs(v)}</td><td class="r num">${s == null ? '' : gs(s)}</td></tr>`;
+  const ivaP = +Pr.ivaPct || 0;
+  const hayFijos = (ver.items || []).some(it => +it.precioUnit > 0);
+  return `<details style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px"><summary style="cursor:pointer;font-weight:600">Desglose de costos <span class="small muted" style="font-weight:500">· uso interno, no sale en el PDF ni en el texto al cliente</span></summary>
+    <div style="overflow-x:auto;margin-top:10px"><table class="t" style="font-size:13.5px"><thead><tr><th>Material</th><th class="r">Cant.</th><th class="r hide-m">Precio/u</th><th class="r">Subtotal</th><th class="r" title="Costo × (1 + desperdicio) ÷ (1 − margen)">Suma al precio</th></tr></thead><tbody>${items || '<tr><td colspan="5" class="muted">Sin líneas de materiales guardadas.</td></tr>'}</tbody></table></div>
+    <table class="t" style="font-size:13.5px;margin-top:12px"><thead><tr><th>Concepto</th><th class="r">Costo</th><th class="r">Suma al precio</th></tr></thead><tbody>
+      ${fila('Materiales', '', c.mat, null)}
+      ${fila(`Desperdicio ${fmtN(Pr.desperdicioPct, 1)}%`, 'Ya incluido en la columna "Suma al precio" de cada material', c.desp, null)}
+      ${fila('Mano de obra', `${fmtN(c.horas, 2)} h × ${gs(tar)}/h`, c.mo, hayFijos ? null : suma(c.mo))}
+      ${fila('Gastos fijos de fábrica', `${fmtN(c.horas, 2)} h × ${gs(gh)}/h (${gs(Pr.gastosMensuales)} ÷ ${fmtN(Pr.horasProductivasMes)} h al mes)`, c.gastos, hayFijos ? null : suma(c.gastos))}
+      ${(ver.adicionales || []).filter(a => +a.monto).map(a => fila(esc(a.concepto || 'Adicional'), 'Adicional', +a.monto, suma(+a.monto))).join('')}
+      ${fila('Costo total', '', c.costo, null, true)}
+      ${fila(`Margen ${fmtN(ver.margen, 1)}%`, `Precio − costo${ver.descuento ? ` · descuento ${fmtN(ver.descuento, 1)}%: ${gs(c.dto)}` : ''} · margen final ${pct(c.margenFinal)}`, c.precio - c.costo, null)}
+      ${fila('Precio sin IVA', `Redondeado a ${gs(Pr.redondeo || 1)}`, c.precio, null, true)}
+      ${ivaP ? fila(`IVA ${fmtN(ivaP, 1)}%`, '', c.iva, null) + fila('Total a cobrar', '', c.precio + c.iva, null, true) : ''}
+    </tbody></table>
+    <p class="small muted" style="margin:8px 0 0">"Suma al precio" es lo que cada concepto agrega al precio sin IVA con el margen de esta versión: costo × (1 + desperdicio) ÷ (1 − ${fmtN(ver.margen, 1)}%) para materiales, y costo ÷ (1 − margen) para horas y adicionales. Es aproximado: el precio final se redondea.${hayFijos ? ' Los productos con precio de venta cargado no llevan margen.' : ''}</p>
+  </details>`;
 }
 function textoCliente(p, ver){
   const pr = ver.params || {}, c = ver.calc;
