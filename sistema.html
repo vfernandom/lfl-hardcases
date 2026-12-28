@@ -682,7 +682,7 @@ function viewLista(){
 /* ============ EDITOR / CALCULADORA ============ */
 function newDraft(from){
   const p = P(); cargarCotizaciones();
-  S.draft = from ? clone(from) : {cliente:{nombre:'', telefono:'', empresa:'', email:'', tipoDoc:'ruc', documento:'', razonSocial:''}, items:[], adicionales:[], margen: p.margenObjetivo ?? 35, descuento:0, notas:'', motivoCambio:'', moneda:'PYG'};
+  S.draft = from ? clone(from) : {cliente:{nombre:'', telefono:'', empresa:'', email:'', tipoDoc:'ruc', documento:'', razonSocial:''}, items:[], adicionales:[], margen: p.margenObjetivo ?? 60, _margenDef: p.margenObjetivo == null, descuento:0, notas:'', motivoCambio:'', moneda:'PYG'};
 }
 function draftSig(){ const d = S.draft; if (!d) return ''; return d.items.map(i => i.id + ':' + (i.lineas||[]).length).join('|') + '#' + d.adicionales.length + '#' + (S.editId||'') + '#' + S.materiales.length + '#' + S.productos.length + '#' + (d.cliente && d.cliente.clienteId || '') + '#' + (S.params?1:0); }
 function matById(id){ return S.materiales.find(m => m.id === id); }
@@ -878,6 +878,7 @@ document.addEventListener('input', e => {
   if (t.dataset.b && S.draft && S.route === 'nuevo') {
     const numeric = t.type === 'number';
     setPath(S.draft, t.dataset.b, numeric ? (t.value === '' ? '' : pf(t.value)) : t.value);
+    if (t.dataset.b === 'margen') delete S.draft._margenDef;
     const md = t.dataset.b.match(/^items\.(\d+)\.(dims\.|nombre)/); if (md) { const it = S.draft.items[+md[1]];
       if (it && it.dims && it.dims.l && it.dims.a && it.dims.h) it.medidas = `${it.dims.l} × ${it.dims.a} × ${it.dims.h} mm`;
       if (it && it.tipo === 'medida' && md[2] === 'nombre' && !t.value.trim()) it.nombre = 'Case a medida'; }
@@ -1096,7 +1097,7 @@ function editPres(id){
   S.editId = id;
   S.draft = {cliente:clone(p.cliente), items:clone(last.items||[]).map(i => { const it = {...i, id:i.id||uid()};
       if (it.tipo === 'medida' && it.dims && it.dims.u !== 'mm' && it.dims.l) { ['l','a','h'].forEach(k => it.dims[k] = Math.round(+it.dims[k] * 10)); it.dims.u = 'mm'; it.medidas = `${it.dims.l} × ${it.dims.a} × ${it.dims.h} mm`; }
-      return it; }), adicionales:clone(last.adicionales||[]), margen:last.margen ?? P().margenObjetivo ?? 35, descuento:last.descuento||0, notas:last.notas||'', motivoCambio:''};
+      return it; }), adicionales:clone(last.adicionales||[]), margen:last.margen ?? P().margenObjetivo ?? 60, descuento:last.descuento||0, notas:last.notas||'', motivoCambio:''};
   // misma moneda que la última versión; la cotización se actualiza a la del día (o queda la anterior si no hay)
   S.draft.moneda = last.moneda || 'PYG'; S.draft.tc = last.tc || ''; S.draft.tcFecha = last.tcFecha || ''; S.draft.tcManual = !!last.tcManual; S.draft.tcMon = S.draft.moneda;
   cargarCotizaciones().then(() => { if (S.draft && S.draft.moneda !== 'PYG' && cotizDe(S.draft.moneda)) { S.draft.tc = cotizDe(S.draft.moneda); S.draft.tcFecha = S.cotiz.actual.actualizacion || ''; S.draft.tcManual = false; if (S.route === 'nuevo') renderSummary(); } });
@@ -1447,7 +1448,10 @@ function consultar(n){
 /* ============ SUPABASE: sesión, datos y tiempo real ============ */
 function aplicarDoc(row){
   const {col, id, data} = row;
-  if (col === 'config') { if (id === 'params') S.params = data; else if (['reglas','cierres'].includes(id)) S[id] = data; return; }
+  if (col === 'config') { if (id === 'params') { S.params = data;
+    // Si el presupuesto nuevo se abrió antes de que llegaran los parámetros, toma el margen objetivo vigente.
+    if (S.draft && S.draft._margenDef && data && data.margenObjetivo != null) { S.draft.margen = +data.margenObjetivo; delete S.draft._margenDef; } }
+    else if (['reglas','cierres'].includes(id)) S[id] = data; return; }
   const arr = S[col]; if (!arr) return;
   const v = {id, ...data}; const i = arr.findIndex(x => x.id === id);
   if (i >= 0) arr[i] = v; else arr.push(v);
