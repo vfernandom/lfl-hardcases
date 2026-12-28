@@ -3366,7 +3366,7 @@ function cantFormato(m, base, tipo){
   return base;
 }
 const REGLAS_DEF = {ejemplo:true, espesorPanel:9, espesorEspuma:10, mermaCorte:0, esquineros:8, matajuntas:8, cierresHasta:600, cierresChico:2, cierresGrande:2, manijas:2,
-  bisagrasHasta:800, bisagrasChico:2, bisagrasGrande:3, ruedasPesoKg:20, ruedas:4, horasBase:3, horasPorM2:1.5,
+  bisagrasHasta:800, bisagrasChico:2, bisagrasGrande:3, ruedasLargo:600, ruedasAncho:500, ruedasAlto:500, ruedas:4, horasBase:3, horasPorM2:1.5,
   etapas:[{n:'Preparación de materiales',p:5},{n:'Corte de paneles',p:15},{n:'Corte de perfiles',p:10},{n:'Armado de caja',p:25},{n:'Colocación de herrajes',p:15},{n:'Interior (espuma)',p:15},{n:'Personalización',p:5},{n:'Control final',p:5},{n:'Embalaje',p:5}],
   checklist:['Medidas internas dentro de tolerancia (±2 mm)','Tapa alineada y cierres que traban parejo','Remaches y esquineros firmes','Ruedas y manijas firmes','Espuma pegada y sin cortes visibles','Terminación sin rayas ni golpes','Logo y rotulado correctos','Foto del case terminado adjunta']};
 const reglas = () => ({...REGLAS_DEF, ...(S.reglas || {})});
@@ -3383,6 +3383,10 @@ function chequeoCierre(col, nuevo, viejo){
 
 /* ---------- geometría de cases a medida (mm) con reglas editables ---------- */
 // Rol efectivo para estimar: si el material quedó como "Otro" (o sin rol), se deduce del nombre (ej. "Formica PVC Negro" → revestimiento).
+// Ruedas: entran solas solo si el case (medidas exteriores, mm) llega a largo × ancho × alto de las reglas. El peso ya no cuenta.
+function llevaRuedas(R, L, A, H){
+  return +R.ruedas > 0 && +R.ruedasLargo > 0 && L >= +R.ruedasLargo && A >= (+R.ruedasAncho || 0) && H >= (+R.ruedasAlto || 0);
+}
 const rolEst = m => (m.rol && m.rol !== 'otro') ? m.rol : rolDeTexto(m.nombre);
 // Si hay varios materiales del mismo rol en distintos colores (ej. fórmica negra / blanca), entra solo el del color del case.
 function filtrarColor(mats, color){
@@ -3398,7 +3402,7 @@ function geoCase(l, a, h, peso, puertas, color){
   const areaExt = 2*(L*A + L*H + A*H)/1e6, areaInt = 2*(l*a + l*h + a*h)/1e6, merma = 1 + (+R.mermaCorte||0)/100;
   const q = {placa: areaExt*merma, revestimiento: areaExt*merma, forro: areaInt*merma, espuma: areaInt*merma, perfil: 4*(L+A+H)/1000, perfilcierre: 4*(L+A)/1000,
     esquinero:+R.esquineros, matajunta:+R.matajuntas * Math.max(1, +puertas || 1), cierre: L <= +R.cierresHasta ? +R.cierresChico : +R.cierresGrande, manija:+R.manijas,
-    bisagra: L <= +R.bisagrasHasta ? +R.bisagrasChico : +R.bisagrasGrande, rueda: (+peso||0) >= +R.ruedasPesoKg ? +R.ruedas : 0, consumible:1};
+    bisagra: L <= +R.bisagrasHasta ? +R.bisagrasChico : +R.bisagrasGrande, rueda: llevaRuedas(R, L, A, H) ? +R.ruedas : 0, consumible:1};
   const lineas = [];
   // Recorre los roles en el orden de GRUPOS_EST; si hay varios materiales con el mismo rol (y marcados para estimar), entran todos.
   ORDEN_ROL.forEach(rol => { const cant = q[rol]; if (!(cant > 0)) return;
@@ -3417,11 +3421,11 @@ const _dibCache = {};
 function dibujoCase2d(l, a, h, e){
   e = e || {}; l = +l || 0; a = +a || 0; h = +h || 0; if (!(l && a && h)) return '';
   const R = reglas(), w1 = (+R.espesorPanel || 0) + (+R.espesorEspuma || 0);
-  const key = JSON.stringify([l, a, h, e.altoTapa, e.peso, e.color, e.puertas, w1, R.ruedasPesoKg, R.ruedas, R.cierresHasta, R.cierresChico, R.cierresGrande]);
+  const key = JSON.stringify([l, a, h, e.altoTapa, e.peso, e.color, e.puertas, w1, R.ruedasLargo, R.ruedasAncho, R.ruedasAlto, R.ruedas, R.cierresHasta, R.cierresChico, R.cierresGrande]);
   if (_dibCache[key]) return _dibCache[key];
   const L = l + 2 * w1, A = a + 2 * w1, H = h + 2 * w1;
   const tapa = +e.altoTapa > 0 ? Math.min(+e.altoTapa + w1, H * 0.9) : H * 0.25;
-  const ruedas = (+e.peso || 0) >= (+R.ruedasPesoKg || Infinity) && +R.ruedas > 0;
+  const ruedas = llevaRuedas(R, L, A, H);
   const nCierres = L <= +R.cierresHasta ? +R.cierresChico || 0 : +R.cierresGrande || 0;
   const W = 1200, HC = 820, cv = document.createElement('canvas'); cv.width = W; cv.height = HC; const c = cv.getContext('2d');
   c.fillStyle = '#fff'; c.fillRect(0, 0, W, HC);
@@ -3485,7 +3489,7 @@ function cargarThree(){
   return _three;
 }
 function claveDib(l, a, h, e){ const R = reglas(); e = e || {};
-  return JSON.stringify([l, a, h, e.altoTapa, e.peso, colorCase(e.color), e.puertas, formaCase(e), R.espesorPanel, R.espesorEspuma, R.ruedasPesoKg, R.ruedas, R.cierresHasta, R.cierresChico, R.cierresGrande]); }
+  return JSON.stringify([l, a, h, e.altoTapa, e.peso, colorCase(e.color), e.puertas, formaCase(e), R.espesorPanel, R.espesorEspuma, R.ruedasLargo, R.ruedasAncho, R.ruedasAlto, R.ruedas, R.cierresHasta, R.cierresChico, R.cierresGrande]); }
 function dibujoCase(l, a, h, e){
   l = +l || 0; a = +a || 0; h = +h || 0; if (!(l && a && h)) return '';
   const key = claveDib(l, a, h, e); if (_dib3d[key]) return _dib3d[key];
@@ -3523,8 +3527,8 @@ async function render3dCase(l, a, h, e){
   const malla = (geo, m, x, y, z, padre) => { const o = new T.Mesh(geo, m); o.position.set(x * s, y * s, z * s); o.castShadow = o.receiveShadow = true; (padre || g).add(o); basura.push(geo); return o; };
   const caja = (w, hh, d, m, x, y, z, padre) => malla(new T.BoxGeometry(w * s, hh * s, d * s), m, x, y, z, padre);
   const cil = (rad, lar, m, x, y, z, rot, padre, seg) => { const o = malla(new T.CylinderGeometry(rad * s, rad * s, lar * s, seg || 24), m, x, y, z, padre); if (rot) o.rotation.set(rot[0], rot[1], rot[2]); return o; };
-  // ruedas (flight case siempre; el resto según el peso, como en las reglas)
-  const conRuedas = forma === 'flight' || ((+e.peso || 0) >= (+R.ruedasPesoKg || Infinity) && +R.ruedas > 0);
+  // ruedas (flight case siempre; el resto según medidas o peso, como en las reglas)
+  const conRuedas = forma === 'flight' || llevaRuedas(R, L, A, H);
   const yb = conRuedas ? 95 : 0; // altura de ruedas + base
   // cuerpo y perfiles L en las 12 aristas
   caja(L, H, A, M.panel, 0, yb + H / 2, 0);
@@ -4115,7 +4119,7 @@ function viewReglas(ro){
     <h3 style="margin:16px 0 10px">Herrajes</h3><div class="grid4">${f('esquineros','Cantos bola / esquineros')}${f('matajuntas','Mata juntas por puerta/tapa')}${f('cierresHasta','Cierres: largo límite (mm)')}${f('cierresChico','Cierres hasta el límite')}</div>
     <div class="grid4" style="margin-top:10px">${f('cierresGrande','Cierres por encima')}</div>
     <div class="grid4" style="margin-top:10px">${f('manijas','Manijas')}${f('bisagrasHasta','Bisagras: largo límite (mm)')}${f('bisagrasChico','Bisagras hasta el límite')}${f('bisagrasGrande','Bisagras por encima')}</div>
-    <div class="grid4" style="margin-top:10px">${f('ruedasPesoKg','Ruedas desde peso (kg)')}${f('ruedas','Cantidad de ruedas')}</div>
+    <div class="grid4" style="margin-top:10px">${f('ruedasLargo','Ruedas desde largo exterior (mm)')}${f('ruedasAncho','y ancho exterior (mm)')}${f('ruedasAlto','y alto exterior (mm)')}${f('ruedas','Cantidad por material de rueda')}</div>
     <h3 style="margin:16px 0 10px">Mano de obra</h3><div class="grid3">${f('horasBase','Horas base por case')}${f('horasPorM2','Horas por m² de panel')}</div>
     <h3 style="margin:16px 0 10px">Etapas de producción <span class="small muted" style="font-family:var(--fb);font-weight:500">(% de las horas estimadas)</span></h3>
     <textarea class="in" id="rg-etapas" style="min-height:150px" ${ro ? 'disabled' : ''}>${esc(R.etapas.map(e => `${e.n} | ${e.p}`).join('\n'))}</textarea><p class="small muted">Una por línea: nombre | porcentaje. Deberían sumar 100.</p>
@@ -4124,7 +4128,7 @@ function viewReglas(ro){
     ${ro ? '' : `<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn pri" onclick="guardarReglas()">${IC.check} Guardar reglas</button></div>`}</div>`;
 }
 async function guardarReglas(){
-  const keys = ['espesorPanel','espesorEspuma','mermaCorte','esquineros','matajuntas','cierresHasta','cierresChico','cierresGrande','manijas','bisagrasHasta','bisagrasChico','bisagrasGrande','ruedasPesoKg','ruedas','horasBase','horasPorM2'];
+  const keys = ['espesorPanel','espesorEspuma','mermaCorte','esquineros','matajuntas','cierresHasta','cierresChico','cierresGrande','manijas','bisagrasHasta','bisagrasChico','bisagrasGrande','ruedasLargo','ruedasAncho','ruedasAlto','ruedas','horasBase','horasPorM2'];
   const d = {}; keys.forEach(k => d[k] = pf($('#rg-' + k).value));
   d.etapas = $('#rg-etapas').value.split('\n').map(l => l.split('|')).filter(x => x[0].trim()).map(([n, p]) => ({n:n.trim(), p:pf(p)}));
   const suma = d.etapas.reduce((s,e) => s + e.p, 0); if (Math.abs(suma - 100) > 0.5) { toast(`Los porcentajes de las etapas suman ${fmtN(suma, 1)}: deberían sumar 100`); return; }
