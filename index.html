@@ -72,6 +72,15 @@ nav a:hover{color:#fff}
 .prod p{margin:0;color:var(--muted)}
 .sizes{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px}
 .sizes span{background:#26262d;border-radius:6px;padding:2px 9px;font-size:14px}
+.prices{list-style:none;margin:6px 0 0;padding:0;border-top:1px solid var(--line)}
+.prices li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.prices .m{flex:1;line-height:1.25}
+.prices .m b{display:block;font-weight:600}
+.prices .m small{color:var(--muted);font-size:13px}
+.prices .pr{font:700 21px "Barlow Condensed";white-space:nowrap}
+.prices a{min-height:40px;padding:0 12px;font-size:14px;border-radius:8px;flex:none}
+.quote{color:#fff;font-weight:600}
+.pnote{color:var(--muted);font-size:14px;margin:18px 0 0}
 .prod .acts{display:flex;gap:10px;margin-top:auto;padding-top:10px}
 .prod .acts .btn{flex:1;min-height:44px;padding:0 12px;font-size:15px}
 .prod.medida{background:linear-gradient(160deg,#3a1015,#1c1c21 70%)}
@@ -178,7 +187,7 @@ footer a{color:var(--muted)}
         <a class="btn btn-red" href="https://lflhardcase.com.py/configurador/"><svg><use href="#i-cfg"/></svg>Armá tu hard case</a>
         <a class="btn btn-line wa" data-msg="Hola LFL, quiero pedir un presupuesto." href="https://wa.me/595987750000"><svg><use href="#i-wa"/></svg>Presupuesto por WhatsApp</a>
       </div>
-      <ul class="chips"><li>Racks 4U · 8U · 12U</li><li>Baúles con ruedas</li><li>Teclado</li><li>Consola</li><li>A medida</li></ul>
+      <ul class="chips"><li>Racks desde Gs. 832.000</li><li>Baúles desde Gs. 882.500</li><li>Teclado</li><li>Consola</li><li>A medida</li></ul>
     </div>
     <div class="hero-pic"><img src="fotos/baulgrande.jpg" alt="Baúl grande con ruedas fabricado por LFL"><span class="tag">Baúl grande con ruedas</span></div>
   </div>
@@ -189,6 +198,7 @@ footer a{color:var(--muted)}
     <h2>Lo que fabricamos</h2>
     <p class="lead">Elegí un tipo y armalo a tu gusto, o escribinos con las medidas de tu equipo.</p>
     <div class="grid" id="grid"></div>
+    <p class="pnote">Precios en guaraníes. Medidas exteriores aproximadas, en centímetros.</p>
   </div>
 </section>
 
@@ -233,7 +243,7 @@ footer a{color:var(--muted)}
     <div class="faq">
       <details><summary>¿Hacen cases a medida?</summary><p>Sí. Cada case se fabrica según las medidas del equipo que va adentro, también para equipos que no están en la lista.</p></details>
       <details><summary>¿Qué datos necesitan para cotizar?</summary><p>Qué equipo va adentro, sus medidas (largo, ancho y alto) y una foto si tenés. Con eso te pasamos el presupuesto por WhatsApp.</p></details>
-      <details><summary>¿Cuánto cuesta un case?</summary><p>Depende de la medida, el interior y los extras que elijas, por eso cotizamos cada pedido. Escribinos y te pasamos el precio.</p></details>
+      <details><summary>¿Cuánto cuesta un case?</summary><p>Los racks y baúles estándar tienen precio fijo, lo ves en cada modelo. Los cases para teclado, consola, maleta y a medida se cotizan según la medida, el interior y los extras que elijas.</p></details>
       <details><summary>¿Puedo armar mi case en línea?</summary><p>Sí, en el <a href="https://lflhardcase.com.py/configurador/">configurador</a> elegís tipo, medida, interior y ruedas, y el pedido nos llega por WhatsApp.</p></details>
     </div>
   </div>
@@ -284,8 +294,8 @@ footer a{color:var(--muted)}
   const wa = m => "https://wa.me/" + WA + "?text=" + encodeURIComponent(m);
 
   const prods = [
-    {n:"Racks", d:"Para periféricos y equipos de audio de 19 pulgadas.", s:["4U","8U","12U"], img:"rack8a.jpg", q:"un rack"},
-    {n:"Baúles", d:"Para accesorios, cables y equipos. El grande, con ruedas.", s:["Chico","Mediano","Grande con ruedas"], img:"baulmediano.jpg", q:"un baúl"},
+    {n:"Racks", d:"Para periféricos y equipos de audio de 19 pulgadas.", p:[["Rack 4U","",832000],["Rack 8U","",1186800],["Rack 12U","",1511300]], img:"rack8a.jpg", q:"un rack"},
+    {n:"Baúles", d:"Para accesorios, cables y equipos. El grande, con ruedas.", p:[["Baúl chico","40 × 40 × 40 cm",882500],["Baúl mediano","70 × 40 × 35 cm",1422400],["Baúl grande con ruedas","70 × 50 × 45 cm",1962300]], img:"baulmediano.jpg", q:"un baúl"},
     {n:"Case para teclado", d:"Protección para tu teclado o sintetizador, a su medida.", s:[], img:"tecladoa.jpg", q:"un case para teclado"},
     {n:"Case para consola", d:"Para consolas de sonido, con interior a la forma del equipo.", s:[], img:"consola.jpg", q:"un case para consola de sonido"},
     {n:"Case maleta", d:"Para varios usos: herramientas, micrófonos, luces y más.", s:[], img:"maletaa.jpg", q:"un case maleta"}
@@ -298,12 +308,15 @@ footer a{color:var(--muted)}
   ];
 
   const icoWa = '<svg><use href="#i-wa"/></svg>';
+  const gs = n => "Gs. " + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const lista = p => '<ul class="prices">' + p.p.map(([m, d, v]) =>
+    `<li><span class="m"><b>${m}</b>${d ? "<small>" + d + "</small>" : ""}</span><span class="pr">${gs(v)}</span><a class="btn btn-wa" href="${wa("Hola LFL, quiero pedir un " + m + " (" + gs(v) + ").")}" aria-label="Pedir ${m} por WhatsApp">Pedir</a></li>`).join("") + "</ul>";
   document.getElementById("grid").innerHTML = prods.map(p => `
     <article class="prod">
       <button type="button" class="pic" data-f="${p.img}" aria-label="Ver foto grande: ${p.n}"><img src="fotos/${p.img}" alt="${p.n} fabricado por LFL" loading="lazy"></button>
       <div class="info">
         <h3>${p.n}</h3><p>${p.d}</p>
-        ${p.s.length ? '<div class="sizes">' + p.s.map(x => "<span>" + x + "</span>").join("") + "</div>" : ""}
+        ${p.p ? lista(p) : '<p class="quote">Precio a cotizar</p>'}
         <div class="acts">
           <a class="btn btn-red" href="${CFG}">Armalo</a>
           <a class="btn btn-line" href="${wa("Hola LFL, quiero consultar por " + p.q + ".")}">${icoWa}Consultar</a>
