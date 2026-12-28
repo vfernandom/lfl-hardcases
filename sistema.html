@@ -366,9 +366,18 @@ function calc(items, adicionales, P, margenPct, descuentoPct){
   const adic = (adicionales||[]).reduce((s,a) => s + (+a.monto||0), 0);
   const costo = mat + mo + desp + gastos + adic;
   const m = Math.min(Math.max(+margenPct||0, 0), 95)/100;
-  const precioLista = costo/(1-m);
   const red = +P.redondeo || 1;
-  const precioRed = costo > 0 ? Math.ceil(precioLista/red)*red : 0;
+  // Ítems con precio de venta cargado (precioUnit): ese precio manda y no se le aplica margen.
+  // El resto (y los adicionales) se calcula como siempre: costo ÷ (1 − margen), redondeado.
+  const costoItem = (it, i) => porItem[i].m*(1+(+P.desperdicioPct||0)/100) + porItem[i].h*((+P.tarifaHora||0)+gastoHora);
+  const fijoDe = it => +it.precioUnit > 0 ? (+it.precioUnit) * (+it.cantidad || 0) : 0;
+  let fijo = 0, costoFijo = 0, nFijos = 0;
+  (items||[]).forEach((it, i) => { if (+it.precioUnit > 0) { fijo += fijoDe(it); costoFijo += costoItem(it, i); nFijos++; } });
+  const costoVar = nFijos ? Math.max(costo - costoFijo, 0) : costo;
+  const varLista = costoVar/(1-m);
+  const precioLista = fijo + varLista;
+  const precioVarRed = costoVar > (nFijos ? 0.5 : 0) ? Math.ceil(varLista/red)*red : 0;
+  const precioRed = (nFijos || costo > 0) ? fijo + precioVarRed : 0;
   const dto = precioRed * (Math.max(+descuentoPct||0,0))/100;
   const precio = precioRed - dto;
   const margenFinal = precio > 0 ? (precio - costo)/precio : 0;
@@ -379,7 +388,11 @@ function calc(items, adicionales, P, margenPct, descuentoPct){
     const mi = porItem[i].m, hi = porItem[i].h;
     return (mi*(1+(+P.desperdicioPct||0)/100) + hi*((+P.tarifaHora||0)+gastoHora))/q;
   });
-  return {mat, horas, mo, desp, gastos, gastoHora, adic, costo, precioLista, precioRed, dto, precio, margenFinal, iva, total: precio+iva, unit};
+  // valor de venta de cada ítem (sin descuento), para repartir el total en factura, PDF y órdenes de trabajo
+  const venta = (items||[]).map((it, i) => +it.precioUnit > 0 ? fijoDe(it) : costoItem(it, i)/(1-m));
+  // precio por unidad que sugiere el sistema (costo ÷ (1 − margen), redondeado), solo como referencia
+  const refUnit = unit.map(u => u > 0 ? Math.ceil(u/(1-m)/red)*red : 0);
+  return {mat, horas, mo, desp, gastos, gastoHora, adic, costo, precioLista, precioRed, dto, precio, margenFinal, iva, total: precio+iva, unit, venta, refUnit, fijo, nFijos, costoVar, precioVarRed, factorAdic: 1/(1-m)};
 }
 function paramSnap(P){ const s = {}; ['tarifaHora','gastosMensuales','horasProductivasMes','desperdicioPct','redondeo','ivaPct','validezDias','anticipoPct','plazoEntrega','margenMinimo','margenObjetivo'].forEach(k => s[k] = P[k]); return s; }
 
@@ -675,7 +688,7 @@ function draftSig(){ const d = S.draft; if (!d) return ''; return d.items.map(i 
 function matById(id){ return S.materiales.find(m => m.id === id); }
 function matByRol(r){ return S.materiales.find(m => m.rol === r); }
 function itemDesdeProducto(prod, cant){
-  return {id:uid(), tipo:'producto', productoId:prod.id, codigo:prod.codigo, nombre:prod.nombre, medidas:prod.medidas||'', cantidad:cant||1, horas:+prod.horas||0, tasaIva: prod.tasaIva ?? null,
+  return {id:uid(), tipo:'producto', productoId:prod.id, codigo:prod.codigo, nombre:prod.nombre, medidas:prod.medidas||'', cantidad:cant||1, horas:+prod.horas||0, tasaIva: prod.tasaIva ?? null, precioUnit: +prod.precioActual > 0 ? +prod.precioActual : '',
     lineas:(prod.bom||[]).map(b => { const m = matById(b.materialId) || {}; return {materialId:b.materialId, nombre:m.nombre||b.nombre||'(material eliminado)', unidad:m.unidad||'', precio:+m.precio||0, cant:+b.cant||0}; })};
 }
 function lineasGeoViejo(l, a, h){
@@ -730,6 +743,8 @@ function viewEditor(){
         <div class="item-b">
           ${it.tipo === 'medida' ? `<label class="f" style="margin-bottom:10px">Nombre del case<span class="h">Cómo aparece en el presupuesto</span><input class="in" style="font-weight:600" placeholder="Ej. Case para consola Pioneer DJM-900" data-b="items.${i}.nombre" value="${esc(it.nombre === 'Case a medida' ? '' : it.nombre)}"></label>` : ''}
           <label class="f" style="margin-bottom:10px">Funcionalidad / descripción para el cliente<span class="h">Qué guarda y cómo protege. Sale en el PDF debajo del nombre.</span><textarea class="in" rows="2" data-b="items.${i}.funcion" placeholder="Ej. Transporte de consola DJ con espuma a medida, tapa desmontable, ruedas y manijas laterales.">${esc(it.funcion || '')}</textarea></label>
+          ${it.tipo === 'producto' ? `<div class="row small" style="margin-bottom:10px;gap:8px;align-items:center"><label class="row" style="gap:6px"><b>Precio de venta por unidad ₲</b><input class="in r" style="width:130px;font-weight:700" type="number" min="0" step="1000" placeholder="Sin cargar" data-b="items.${i}.precioUnit" value="${esc(it.precioUnit || '')}"></label>
+            <span class="muted">Referencia del sistema: <span class="num" data-ref="${i}">—</span>/u${+it.precioUnit > 0 ? '' : ' · si lo dejás vacío se usa la referencia'}</span></div>` : ''}
           ${it.tipo === 'medida' ? `<div class="row small" style="margin-bottom:10px;gap:8px">Medidas (mm)
             <input class="in r" style="width:88px" type="number" placeholder="Largo" data-b="items.${i}.dims.l" value="${esc(it.dims&&it.dims.l||'')}">×
             <input class="in r" style="width:88px" type="number" placeholder="Ancho" data-b="items.${i}.dims.a" value="${esc(it.dims&&it.dims.a||'')}">×
@@ -822,7 +837,7 @@ function renderSummary(){
   const el = $('#sum'); if (!el || !S.draft) return;
   const d = S.draft, c = calc(d.items, d.adicionales, P(), d.margen, d.descuento), Pp = P();
   // subtotales en línea
-  d.items.forEach((it, i) => { (it.lineas||[]).forEach((l, j) => { const s = document.querySelector(`[data-sub="${i}.${j}"]`); if (s) s.textContent = gs((+l.precio||0)*(+l.cant||0)); }); const u = document.querySelector(`[data-unit="${i}"]`); if (u) u.textContent = gs(c.unit[i]); });
+  d.items.forEach((it, i) => { (it.lineas||[]).forEach((l, j) => { const s = document.querySelector(`[data-sub="${i}.${j}"]`); if (s) s.textContent = gs((+l.precio||0)*(+l.cant||0)); }); const u = document.querySelector(`[data-unit="${i}"]`); if (u) u.textContent = gs(c.unit[i]); const r = document.querySelector(`[data-ref="${i}"]`); if (r) r.textContent = gs(c.refUnit[i]); });
   const bajoMin = c.precio > 0 && Pp.margenMinimo != null && c.margenFinal*100 < +Pp.margenMinimo - 1e-9;
   const dtoAlto = Pp.descuentoMax != null && +d.descuento > +Pp.descuentoMax;
   const falta = [];
@@ -838,7 +853,9 @@ function renderSummary(){
     <div class="ln"><span>Gastos de fábrica <span class="muted small">${gs(c.gastoHora)}/h</span></span><span>${gs(c.gastos)}</span></div>
     <div class="ln"><span>Adicionales</span><span>${gs(c.adic)}</span></div>
     <div class="ln" style="border-top:1px solid var(--line);margin-top:4px;padding-top:8px;font-weight:700"><span>Costo total</span><span>${gs(c.costo)}</span></div>
-    <div class="ln"><span>Precio con margen ${fmtN(d.margen||0,1)}%</span><span>${gs(c.precioRed)}</span></div>
+    ${c.nFijos ? `<div class="ln"><span>Precio de venta cargado <span class="muted small">${c.nFijos} producto${c.nFijos === 1 ? '' : 's'}</span></span><span>${gs(c.fijo)}</span></div>
+    ${c.precioVarRed ? `<div class="ln"><span>Resto con margen ${fmtN(d.margen||0,1)}%</span><span>${gs(c.precioVarRed)}</span></div>` : ''}
+    <div class="ln" style="font-weight:700"><span>Precio</span><span>${gs(c.precioRed)}</span></div>` : `<div class="ln"><span>Precio con margen ${fmtN(d.margen||0,1)}%</span><span>${gs(c.precioRed)}</span></div>`}
     ${c.dto ? `<div class="ln"><span>Descuento ${fmtN(d.descuento,1)}%</span><span>− ${gs(c.dto)}</span></div>` : ''}
     ${(+Pp.ivaPct) ? `<div class="tot"><span>Total a cobrar <small>IVA incluido</small></span><span class="num">${gs(c.precio + c.iva)}</span></div>
     <div class="ln small muted"><span>Precio sin IVA ${gs(c.precio)} + IVA ${fmtN(Pp.ivaPct,1)}% ${gs(c.iva)}</span></div>` : `<div class="tot"><span>Precio</span><span class="num">${gs(c.precio)}</span></div>`}
@@ -853,7 +870,7 @@ function renderSummary(){
       <button class="btn pri" ${(!d.cliente.nombre.trim() || !d.items.length || !S.params) ? 'disabled' : ''} onclick="saveDraft('pendiente')">${IC.check} ${S.editId ? 'Guardar versión y enviar a aprobación' : 'Guardar y enviar a aprobación'}</button>
       ${!S.editId ? `<button class="btn" ${!d.cliente.nombre.trim() ? 'disabled' : ''} onclick="saveDraft('elaboracion')">Guardar como borrador</button>` : ''}
     </div>
-    <p class="small muted" style="margin:10px 0 0">Fórmula: costo = materiales + mano de obra + desperdicio + gastos + adicionales. Precio = costo ÷ (1 − margen), redondeado a ${gs(Pp.redondeo||1)}.</p>`;
+    <p class="small muted" style="margin:10px 0 0">Fórmula: costo = materiales + mano de obra + desperdicio + gastos + adicionales. ${c.nFijos ? 'Los productos con precio de venta cargado usan ese precio; el resto' : 'Precio'} = costo ÷ (1 − margen), redondeado a ${gs(Pp.redondeo||1)}.</p>`;
 }
 function setPath(obj, path, val){ const k = path.split('.'); let o = obj; for (let i = 0; i < k.length-1; i++) { if (o[k[i]] == null) o[k[i]] = {}; o = o[k[i]]; } o[k[k.length-1]] = val; }
 document.addEventListener('input', e => {
@@ -975,7 +992,7 @@ function renderLayer(){
           ${vers.length > 1 ? `<div class="vtabs">${vers.map((x,i) => `<button class="${i===vi?'on':''}" onclick="S.detailV=${i};renderLayer()">v${x.v}</button>`).join('')}</div>` : ''}</div>
         ${!isLast ? `<div class="note info" style="margin-bottom:10px">${IC.info}<div>Estás viendo una versión anterior. Se conserva sin cambios.</div></div>` : ''}
         <table class="t"><thead><tr><th>Producto</th><th class="r">Cant.</th><th class="r hide-m">Horas/u</th><th class="r">Costo/u aprox.</th></tr></thead><tbody>
-          ${ver.items.map((it, i) => { const cc = calc(ver.items, [], ver.params, 0, 0); return `<tr><td><b>${esc(it.codigo)}</b> ${esc(it.nombre)}${it.medidas ? `<div class="small muted">${esc(it.medidas)}</div>` : ''}</td><td class="r num">${esc(it.cantidad)}</td><td class="r num hide-m">${fmtN(it.horas,2)}</td><td class="r num">${gs(cc.unit[i])}</td></tr>`; }).join('')}
+          ${ver.items.map((it, i) => { const cc = calc(ver.items, [], ver.params, 0, 0); return `<tr><td><b>${esc(it.codigo)}</b> ${esc(it.nombre)}${it.medidas ? `<div class="small muted">${esc(it.medidas)}</div>` : ''}</td><td class="r num">${esc(it.cantidad)}</td><td class="r num hide-m">${fmtN(it.horas,2)}</td><td class="r num">${gs(cc.unit[i])}${+it.precioUnit > 0 ? `<div class="small muted">Precio de venta ${gs(it.precioUnit)}/u</div>` : ''}</td></tr>`; }).join('')}
           ${ver.adicionales.map(a => `<tr><td colspan="3">${esc(a.concepto||'Adicional')}</td><td class="r num">${gs(a.monto)}</td></tr>`).join('')}
         </tbody></table>
         ${c && c.costo ? `<div class="grid2" style="margin-top:14px;gap:6px 20px;font-size:14px">
@@ -1209,8 +1226,8 @@ function viewProductos(ro){
     <div class="pad row" style="justify-content:space-between;border-bottom:1px solid var(--line)"><div><h2>Productos</h2><p class="small muted" style="margin:2px 0 0">Cada producto tiene su lista de materiales y tiempo de fabricación.</p></div>${ro ? '' : `<button class="btn pri sm" onclick="editProd()">+ Producto</button>`}</div>
     ${S.productos.length ? `<div class="pad" style="padding:10px 14px;border-bottom:1px solid var(--line)">${buscador('prod', 'Buscar código, nombre o medidas')}</div>` : ''}
     ${(() => { const q = S.bq.prod || ''; window._prodL = S.productos.filter(p => coincide([p.codigo, p.nombre, p.medidas, p.notas].join(' '), q)); return !window._prodL.length && q.trim() && S.productos.length ? sinResultados(q, S.productos.length) : ''; })()}
-    ${window._prodL.length ? `<table class="t"><thead><tr><th>Código</th><th>Producto</th><th class="r hide-m">Horas</th><th class="r">Costo aprox.</th><th class="r">Precio sugerido</th>${ro?'':'<th></th>'}</tr></thead><tbody>
-    ${window._prodL.map(p => { const it = itemDesdeProducto(p, 1); const c = calc([it], [], Pp, Pp.margenObjetivo, 0); return `<tr><td><b>${esc(p.codigo)}</b></td><td>${esc(p.nombre)}${p.medidas ? `<div class="small muted">${esc(p.medidas)}</div>` : ''}</td><td class="r num hide-m">${fmtN(p.horas||0,2)}</td><td class="r num">${gs(c.costo)}</td><td class="r num"><b>${gs(c.precio)}</b>${+p.precioActual ? `<div class="small muted">Actual ${gs(p.precioActual)}</div>` : ''}</td>${ro?'':`<td class="r"><button class="btn sm ghost" onclick="editProd('${esc(p.id)}')">Editar</button></td>`}</tr>`; }).join('')}</tbody></table>` :
+    ${window._prodL.length ? `<table class="t"><thead><tr><th>Código</th><th>Producto</th><th class="r hide-m">Horas</th><th class="r">Costo aprox.</th><th class="r">Precio de venta</th>${ro?'':'<th></th>'}</tr></thead><tbody>
+    ${window._prodL.map(p => { const it = {...itemDesdeProducto(p, 1), precioUnit:''}; const c = calc([it], [], Pp, Pp.margenObjetivo, 0); return `<tr><td><b>${esc(p.codigo)}</b></td><td>${esc(p.nombre)}${p.medidas ? `<div class="small muted">${esc(p.medidas)}</div>` : ''}</td><td class="r num hide-m">${fmtN(p.horas||0,2)}</td><td class="r num">${gs(c.costo)}</td><td class="r num">${+p.precioActual ? `<b>${gs(p.precioActual)}</b>` : `<span class="small" style="color:var(--bad)">Sin cargar</span>`}<div class="small muted" title="Costo ÷ (1 − margen objetivo ${esc(Pp.margenObjetivo ?? '—')}%)">Sistema ${gs(c.precio)}</div></td>${ro?'':`<td class="r"><button class="btn sm ghost" onclick="editProd('${esc(p.id)}')">Editar</button></td>`}</tr>`; }).join('')}</tbody></table>` :
     `<div class="empty"><b>Catálogo sin productos</b>Pendiente: lista de productos con códigos, medidas, materiales y horas (sección A del relevamiento).</div>`}
   </div>`;
 }
@@ -1219,10 +1236,11 @@ async function editProd(id){
   const p = id ? clone(S.productos.find(x => x.id === id)) : {codigo:'', nombre:'', medidas:'', horas:'', precioActual:'', notas:'', bom:[]}; const pe = p.espec || {};
   prodEdit = p;
   const bomRows = () => (prodEdit.bom||[]).map((b, j) => `<tr><td><select class="in" data-pb="${j}" data-k="materialId"><option value="">Elegir…</option>${S.materiales.map(m => `<option value="${esc(m.id)}" ${b.materialId===m.id?'selected':''}>${esc(m.nombre)} (${esc(m.unidad)})</option>`).join('')}</select></td><td style="width:90px"><input class="in r" type="number" step="0.01" data-pb="${j}" data-k="cant" value="${esc(b.cant)}"></td><td style="width:30px"><button class="x" data-pbx="${j}">×</button></td></tr>`).join('');
+  setTimeout(refProd, 0);
   const r = await dialog(id ? 'Editar producto' : 'Nuevo producto', `<div style="display:flex;flex-direction:column;gap:10px;max-height:65vh;overflow:auto">
     <div class="grid2"><label class="f">Código *<input class="in" id="pC" value="${esc(p.codigo)}" placeholder="GC1"></label><label class="f">Horas de fabricación *<input class="in r" type="number" step="0.25" id="pH" value="${esc(p.horas)}"></label></div>
     <label class="f">Nombre *<input class="in" id="pN" value="${esc(p.nombre)}"></label>
-    <div class="grid2"><label class="f">Medidas estándar<input class="in" id="pM" value="${esc(p.medidas)}" placeholder="L × A × H mm (exteriores)"></label><label class="f">Precio actual (₲)<span class="h">Opcional, para comparar</span><input class="in r" type="number" id="pPA" value="${esc(p.precioActual||'')}"></label></div>
+    <div class="grid2"><label class="f">Medidas estándar<input class="in" id="pM" value="${esc(p.medidas)}" placeholder="L × A × H mm (exteriores)"></label><label class="f">Precio de venta (₲)<span class="h">Lo elegís vos: es el que se usa en los presupuestos</span><input class="in r" type="number" min="0" step="1000" id="pPA" style="font-weight:700" placeholder="Cargá el precio" value="${esc(p.precioActual||'')}"><span class="small muted" id="pRef" style="margin-top:4px"></span></label></div>
     <div class="grid2"><label class="f">Peso contenido (kg)<span class="h">Opcional · define si lleva ruedas</span><input class="in r" type="number" id="pPeso" value="${esc(pe.peso||'')}"></label>
       <div class="grid2"><label class="f">Puertas/tapas<input class="in r" type="number" min="1" step="1" placeholder="1" id="pPu" value="${esc(pe.puertas||'')}"></label>
       <label class="f">Color<select class="in" id="pCol">${Object.keys(COLORES_CASE).map(k => `<option ${colorCase(pe.color)===k?'selected':''}>${k}</option>`).join('')}</select></label></div></div>
@@ -1267,6 +1285,14 @@ function estimarProducto(){
     + (g.lineas.length - nuevos.length ? `; ${g.lineas.length - nuevos.length} ya estaba${g.lineas.length - nuevos.length === 1 ? '' : 'n'} cargado${g.lineas.length - nuevos.length === 1 ? '' : 's'} y no se cambi${g.lineas.length - nuevos.length === 1 ? 'ó' : 'aron'}.` : '.')
     + ` Horas estimadas: ${fmtN(g.horas, 2)} h/u` + (hAct > 0 && hAct !== g.horas ? ` <button type="button" class="btn sm ghost" id="pUsaH" data-h="${g.horas}">Usar ${fmtN(g.horas, 2)} h</button>` : '.') + ' Revisá las cantidades antes de guardar.';
 }
+// Precio que calcula el sistema para el producto que se está cargando: solo referencia, no se guarda.
+function refProd(){
+  const el = $('#pRef'); if (!el || !prodEdit) return; const Pp = P();
+  const it = itemDesdeProducto({...prodEdit, precioActual:'', horas: pf(($('#pH') || {}).value), bom:(prodEdit.bom || []).filter(b => b.materialId)}, 1);
+  const c = calc([it], [], Pp, Pp.margenObjetivo, 0);
+  el.textContent = c.costo > 0 ? `Referencia del sistema: ${gs(c.precio)} (costo aprox. ${gs(c.costo)} con margen ${fmtN(Pp.margenObjetivo || 0, 1)}%)` : 'Referencia del sistema: cargá materiales y horas para verla';
+}
+['input', 'change', 'click'].forEach(ev => document.addEventListener(ev, () => { if (prodEdit) setTimeout(refProd, 0); }));
 function refreshBom(){ const tb = $('#pBom'); if (!tb) return; tb.innerHTML = (prodEdit.bom||[]).map((b, j) => `<tr><td><select class="in" data-pb="${j}" data-k="materialId"><option value="">Elegir…</option>${S.materiales.map(m => `<option value="${esc(m.id)}" ${b.materialId===m.id?'selected':''}>${esc(m.nombre)} (${esc(m.unidad)})</option>`).join('')}</select></td><td style="width:90px"><input class="in r" type="number" step="0.01" data-pb="${j}" data-k="cant" value="${esc(b.cant)}"></td><td style="width:30px"><button class="x" data-pbx="${j}">×</button></td></tr>`).join(''); }
 
 /* ============ ASISTENTE (simulación WhatsApp) ============ */
@@ -1581,13 +1607,13 @@ function lineasFactura(p){
   const ivaDef = P().ivaDefecto ?? 10;
   const ivaPct = +(ver.params && ver.params.ivaPct) || 0;
   const total = Math.round((+ver.calc.precio || 0) + (ivaPct ? (+ver.calc.iva || 0) : 0));
-  const cc = calc(ver.items, [], ver.params, 0, 0);
+  const cc = calc(ver.items, [], ver.params, ver.margen || 0, 0);
   const parts = ver.items.map((it, i) => {
     const prod = S.productos.find(x => x.id === it.productoId);
     const tasa = it.tasaIva ?? (prod && prod.tasaIva) ?? ivaDef;
-    return {descripcion: (it.codigo === 'A medida' ? (it.nombre || 'Case a medida') : it.codigo + ' – ' + it.nombre) + (it.medidas ? ' (' + it.medidas + ')' : ''), detalle: it.funcion || '', cantidad: +it.cantidad || 1, peso: (cc.unit[i]||0) * (+it.cantidad||0), tasa_iva: +tasa};
+    return {descripcion: (it.codigo === 'A medida' ? (it.nombre || 'Case a medida') : it.codigo + ' – ' + it.nombre) + (it.medidas ? ' (' + it.medidas + ')' : ''), detalle: it.funcion || '', cantidad: +it.cantidad || 1, peso: cc.venta[i] || 0, tasa_iva: +tasa};
   });
-  (ver.adicionales || []).forEach(a => parts.push({descripcion: a.concepto || 'Adicional', cantidad: 1, peso: +a.monto || 0, tasa_iva: +ivaDef}));
+  (ver.adicionales || []).forEach(a => parts.push({descripcion: a.concepto || 'Adicional', cantidad: 1, peso: (+a.monto || 0) * cc.factorAdic, tasa_iva: +ivaDef}));
   const suma = parts.reduce((s,x) => s + x.peso, 0);
   let acc = 0; parts.forEach(x => { x.importe = suma > 0 ? Math.round(total * x.peso / suma) : Math.round(total / parts.length); acc += x.importe; });
   if (parts.length) { const big = parts.reduce((b,x) => x.importe > b.importe ? x : b, parts[0]); big.importe += total - acc; }
@@ -3306,7 +3332,7 @@ async function exportarCatalogo(){
   const hoja = (nombre, cab, filas, anchos) => { const ws = X.utils.aoa_to_sheet([cab, cab.map(() => ''), ...filas]); ws['!cols'] = anchos.map(w => ({wch:w})); X.utils.book_append_sheet(wb, ws, nombre); };
   const {st} = motorStock();
   hoja('Materiales', ['Material','Rol','Unidad','Precio unitario ₲ (costo sin IVA)','Proveedor','Stock actual (cantidad)'], S.materiales.slice().sort((a,b) => String(a.nombre).localeCompare(String(b.nombre))).map(m => [m.nombre, ROL_TXT[m.rol] || 'Otro', m.unidad, +m.precio || 0, m.proveedor || '', Math.round(stockDe(st, 'm:' + m.id) * 100) / 100]), [36,14,10,26,28,20]);
-  hoja('Productos', ['Código','Nombre','Medidas estándar','Horas por unidad','IVA','Precio actual ₲','Notas'], S.productos.map(p => [p.codigo, p.nombre, p.medidas || '', +p.horas || 0, p.tasaIva == null ? '' : (+p.tasaIva === 0 ? 'Exento' : +p.tasaIva), p.precioActual || '', p.notas || '']), [12,34,22,16,10,18,36]);
+  hoja('Productos', ['Código','Nombre','Medidas estándar','Horas por unidad','IVA','Precio de venta ₲','Notas'], S.productos.map(p => [p.codigo, p.nombre, p.medidas || '', +p.horas || 0, p.tasaIva == null ? '' : (+p.tasaIva === 0 ? 'Exento' : +p.tasaIva), p.precioActual || '', p.notas || '']), [12,34,22,16,10,18,36]);
   hoja('Recetas', ['Código producto','Material','Cantidad por unidad'], S.productos.flatMap(p => (p.bom || []).map(b => [p.codigo, nm(b.materialId), +b.cant])), [18,36,20]);
   X.writeFile(wb, `catalogo_LFL_${hoyISO()}.xlsx`);
 }
@@ -3841,8 +3867,8 @@ async function compraDesdeFaltantes(){ const F = faltantesOT(); await editarComp
 async function generarOTs(p, fechaPrometida){
   const ver = (p.versiones || [])[(p.versiones || []).length - 1]; if (!ver || p.otGeneradas) return [];
   const R = reglas(); const desp = 1 + (+(ver.params && ver.params.desperdicioPct) || 0) / 100;
-  const cc = calc(ver.items, [], ver.params, 0, 0); const pesos = ver.items.map((it, i) => (cc.unit[i] || 0) * (+it.cantidad || 0));
-  const adic = (ver.adicionales || []).reduce((s,a) => s + (+a.monto || 0), 0); const base = pesos.reduce((s,x) => s + x, 0) + adic;
+  const cc = calc(ver.items, [], ver.params, ver.margen || 0, 0); const pesos = ver.items.map((it, i) => cc.venta[i] || 0);
+  const adic = (ver.adicionales || []).reduce((s,a) => s + (+a.monto || 0), 0) * cc.factorAdic; const base = pesos.reduce((s,x) => s + x, 0) + adic;
   const tarifa = +(ver.params && ver.params.tarifaHora) || 0, gh = (+(ver.params && ver.params.horasProductivasMes) || 0) ? (+ver.params.gastosMensuales || 0) / +ver.params.horasProductivasMes : 0;
   const ids = [];
   for (let i = 0; i < ver.items.length; i++) {
