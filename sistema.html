@@ -3106,8 +3106,8 @@ function gsResultados(q){
   buscarClientes(q, 50).forEach(c => add('cli', c.id, c.nombre + (c.empresa ? ' · ' + c.empresa : ''), [c.documento ? (c.tipoDoc === 'ci' ? 'CI ' : 'RUC ') + c.documento : '', c.telefono].filter(Boolean).join(' · ') || 'Cliente'));
   (S.ots || []).forEach(o => { if (coincide([o.id, o.cliente, o.codigo, o.descripcion, o.presNum].join(' '), q))
     add('ot', o.id, `${o.id} · ${o.cliente || ''}`, [o.codigo, o.descripcion, o.estado].filter(Boolean).join(' · '), '', o.creado || o.fechaPrometida); });
-  (S.servicios || []).forEach(x => { if (coincide([x.id, (x.cliente || {}).nombre, x.caseDesc, x.falla, x.presOrigen, x.presupuestoId].join(' '), q))
-    add('st', x.id, `${x.id} · ${(x.cliente || {}).nombre || ''}`, ['Reparación', x.caseDesc, (STE[x.estado] || {}).n].filter(Boolean).join(' · '), '', x.creado); });
+  (S.servicios || []).forEach(x => { if (coincide([x.id, (x.cliente || {}).nombre, ...stCases(x).flatMap(c => [c.desc, c.falla, c.presOrigen, c.presupuestoId])].join(' '), q))
+    add('st', x.id, `${x.id} · ${(x.cliente || {}).nombre || ''}`, ['Reparación', stResumen(x), (STE[x.estado] || {}).n].filter(Boolean).join(' · '), '', x.creado); });
   try { ventasContables().forEach(v => { if (coincide([v.numero, v.cliente, v.doc, v.presNum].join(' '), q) || dig(v.numero) || dig(v.doc))
     add('fac', v.presId, `Factura ${v.numero || ''} · ${v.cliente || ''}`, `${fDate(v.fecha)} · ${gs(v.total)}${v.presNum ? ' · ' + v.presNum : ''}`, '', v.fecha); }); } catch(e) {}
   (S.movimientos || []).forEach(m => { const pn = m.presupuestoId ? ((S.presupuestos.find(x => x.id === m.presupuestoId) || {}).numero || '') : '';
@@ -3890,7 +3890,7 @@ async function confirmarConteo(){
 }
 
 /* ---------- SERVICIO TÉCNICO (reparación y mantenimiento de cases) ----------
-   Un ingreso por case que llega a la fábrica. Reutiliza lo que ya existe:
+   Un ingreso por cliente con uno o más cases que llegan a la fábrica. Reutiliza lo que ya existe:
    el presupuesto de reparación es un presupuesto más (marcado "Reparación"), entra en facturación y cobranza,
    y al aprobarlo el cliente genera su OT como cualquier trabajo. Si es un case de LFL se vincula al presupuesto original.
    Tres reglas siguen sin definir (margen, garantía, cases de otros fabricantes): quedan visibles y editables en la pantalla. */
@@ -3924,37 +3924,6 @@ async function patchST(id, cambios, texto){
   if (texto) d.historial = [...(x.historial || []), {fecha:now(), por:S.me, texto}];
   await put('servicios', id, d);
 }
-// enganches desde presupuestos y OT
-async function stTrasPresupuesto(stId, numero){ try { await patchST(stId, {presupuestoId:numero, estado:'esperando_aprobacion'}, `Presupuesto de reparación ${numero} creado → esperando aprobación`); } catch(e) {} }
-async function stTrasOT(stId, ids){ const x = (S.servicios || []).find(y => y.id === stId); if (!x) return;
-  try { await patchST(stId, {otIds:[...new Set([...(x.otIds || []), ...ids])], estado:'en_reparacion'}, `Aprobado por el cliente: ${ids.join(', ')} a la fábrica`); } catch(e) {} }
-async function stDesdeOT(stId, estado, texto, extra){ const x = (S.servicios || []).find(y => y.id === stId); if (!x || ['entregado','devuelto'].includes(x.estado)) return;
-  try { await patchST(stId, {estado, ...(extra || {})}, texto); } catch(e) {} }
-
-function viewServicio(){
-  const T = (S.servicios || []).slice().sort((a,b) => String(b.id).localeCompare(String(a.id)));
-  const f = S.stf.est, q = S.bq.st || '';
-  const L = T.filter(x => (f === 'todos' || (f === 'abiertos' ? ST_ABIERTOS.includes(x.estado) : x.estado === f)) &&
-    (!q.trim() || coincide([x.id, (x.cliente || {}).nombre, (x.cliente || {}).empresa, x.caseDesc, x.falla, x.presOrigen, x.presupuestoId].join(' '), q)));
-  const ab = T.filter(x => ST_ABIERTOS.includes(x.estado)), esp = T.filter(x => x.estado === 'esperando_aprobacion'), listos = T.filter(x => x.estado === 'listo');
-  const mes = hoyISO().slice(0, 7), entMes = T.filter(x => x.estado === 'entregado' && String(x.fechaEntrega || '').slice(0, 7) === mes);
-  return `<div class="top"><div><h1>Servicio técnico</h1><p>Cases que entran para mantenimiento o reparación: ingreso, diagnóstico, presupuesto de reparación, fábrica y entrega.</p></div>
-    <button class="btn pri" onclick="nuevoIngresoST()">+ Ingreso de case</button></div>
-  <div class="kpis">
-    <div class="card kpi"><div class="l">En la fábrica</div><div class="v num">${ab.length}</div><div class="s">${ab.length ? `El más antiguo lleva ${Math.max(...ab.map(stDias))} días` : 'Ningún case ingresado'}</div></div>
-    <div class="card kpi"><div class="l">Esperando aprobación</div><div class="v num">${esp.length}</div><div class="s">Presupuesto enviado al cliente</div></div>
-    <div class="card kpi"><div class="l">Listos para retirar</div><div class="v num">${listos.length}</div><div class="s">${listos.length ? 'Avisar al cliente' : '—'}</div></div>
-    <div class="card kpi"><div class="l">Entregados este mes</div><div class="v num">${entMes.length}</div><div class="s">${nombreMes(mes)}</div></div></div>
-  <div class="row" style="margin-bottom:12px"><div class="seg">${[['abiertos','Abiertos'],['ingresado','Ingresados'],['diagnostico','Diagnóstico'],['esperando_aprobacion','Esperando'],['en_reparacion','En reparación'],['listo','Listos'],['entregado','Entregados'],['todos','Todos']].map(([k,n]) => `<button class="${f===k?'on':''}" onclick="S.stf.est='${k}';render()">${n}</button>`).join('')}</div>
-    ${buscador('st', 'Buscar N°, cliente, case o falla', 300)}</div>
-  ${loadingOr(`<div class="card">${L.length ? `<table class="t"><thead><tr><th>N°</th><th>Case</th><th class="hide-m">Cliente</th><th class="hide-m">Falla</th><th class="r">Días</th><th>Estado</th></tr></thead><tbody>
-    ${L.map(x => `<tr class="click" onclick="abrirST('${esc(x.id)}')"><td><b>${esc(x.id)}</b><div class="small muted">${fDate(x.fechaIngreso || x.creado)}</div></td>
-      <td>${esc(x.caseDesc || '—')}<div class="small muted">${esc(ST_FAB[x.fabricante] || '')}${x.presOrigen ? ' · ' + esc(x.presOrigen) : ''}${x.garantia === 'si' ? ' · <b>garantía</b>' : ''}</div><div class="show-m small">${esc((x.cliente || {}).nombre || '')}</div></td>
-      <td class="hide-m">${esc((x.cliente || {}).nombre || '—')}</td><td class="hide-m small">${esc(String(x.falla || '').slice(0, 80))}</td>
-      <td class="r num">${ST_ABIERTOS.includes(x.estado) ? stDias(x) : '—'}</td><td>${stTag(x.estado)}</td></tr>`).join('')}
-  </tbody></table>` : q.trim() ? sinResultados(q) : `<div class="empty"><b>Sin cases ${f === 'abiertos' ? 'en la fábrica' : 'en esta lista'}</b>Cargá un ingreso cuando un cliente traiga un case para reparar o hacer mantenimiento.</div>`}</div>`)}
-  ${stReglasHTML()}`;
-}
 function stReglasHTML(){
   const R = stReglas(), ro = !S.canAdmin;
   return `<details class="card pad" style="margin-top:16px" ${S.servtec ? '' : 'open'}><summary style="cursor:pointer"><b>Reglas por definir con Leo y Limber</b> <span class="small muted">· hasta que se definan, el módulo funciona con lo que diga acá</span></summary>
@@ -3975,49 +3944,149 @@ async function guardarReglasST(){
   try { await put('config', 'servtec', {margen: m === '' ? '' : +m, garantia:$('#stR-g').value, otros:$('#stR-o').value, condiciones:$('#stR-c').value.trim(), actualizado:now(), actualizadoPor:S.me}); toast('Reglas de servicio técnico guardadas'); } catch(e) {}
 }
 
-async function nuevoIngresoST(){
-  const cliOpts = S.clientes.map(c => `<option value="${esc(c.nombre + (c.empresa ? ' · ' + c.empresa : ''))}">`).join('');
+// ---- varios cases por ingreso: cada case tiene su descripción, origen, falla y diagnóstico.
+// Los ingresos guardados antes de este cambio (un solo case en los campos sueltos) se leen como un ingreso de un case.
+const ST_FOTOS_MAX = 6;
+const stDiagVacio = () => ({lineas:[], horas:'', obs:''});
+function stCases(x){
+  if (Array.isArray(x.cases) && x.cases.length) return x.cases;
+  return [{desc:x.caseDesc || '', fabricante:x.fabricante || 'no_sabe', presOrigen:x.presOrigen || '', ...(x.renglonOrigen != null ? {renglonOrigen:x.renglonOrigen} : {}),
+    garantia:x.garantia || 'revisar', falla:x.falla || '', accesorios:x.accesorios || '', diagnostico:x.diagnostico || stDiagVacio(),
+    ...(x.presupuestoId ? {presupuestoId:x.presupuestoId} : {}), ...((x.otIds || []).length ? {otId:x.otIds[0]} : {})}];
+}
+const stResumen = x => { const C = stCases(x); return (C[0].desc || '—') + (C.length > 1 ? ` y ${C.length - 1} case${C.length > 2 ? 's' : ''} más` : ''); };
+// Campos sueltos que se mantienen para listas, búsqueda y lectores viejos.
+const stEspejo = C => ({cases:C, caseDesc:C.map(c => c.desc).filter(Boolean).join(' · '), fabricante:C[0].fabricante, presOrigen:C[0].presOrigen || '',
+  garantia: C.some(c => c.garantia === 'si') ? 'si' : C[0].garantia, falla:C.map(c => c.falla).filter(Boolean).join(' · ')});
+async function stPatchCases(x, fn, texto, extra){ const C = clone(stCases(x)); fn(C); await patchST(x.id, {...stEspejo(C), ...(extra || {})}, texto); }
+const stPresDe = n => n ? S.presupuestos.find(p => p.id === n) : null;
+const stOTDe = id => id ? (S.ots || []).find(o => o.id === id) : null;
+// Un case está pendiente si no tiene OT ni un presupuesto vivo (no perdido).
+const stPendiente = c => !c.otId && !(c.presupuestoId && (stPresDe(c.presupuestoId) || {}).estado !== 'perdido');
+const stTieneDiag = c => ((c.diagnostico || {}).lineas || []).length || +((c.diagnostico || {}).horas);
+// Estado del ingreso según sus cases, presupuestos y OT. No toca ingresos entregados o devueltos.
+function stEstadoCalc(x, C){
+  if (['entregado','devuelto'].includes(x.estado)) return x.estado;
+  if (C.some(stPendiente)) return x.estado === 'ingresado' ? 'ingresado' : 'diagnostico';
+  if (C.some(c => !c.otId)) return 'esperando_aprobacion';
+  const O = C.map(c => stOTDe(c.otId)).filter(o => o && o.estado !== 'anulada');
+  if (O.length && O.every(o => ['entregada','cerrada'].includes(o.estado))) return 'entregado';
+  if (O.length && O.every(o => ['terminada','entregada','cerrada'].includes(o.estado))) return 'listo';
+  return 'en_reparacion';
+}
+async function stRecalc(stId, texto, extra){ const x = (S.servicios || []).find(y => y.id === stId); if (!x) return;
+  const C = stCases(x); const e = stEstadoCalc(x, C);
+  try { await patchST(stId, {...stEspejo(C), estado:e, ...(e === 'entregado' && !x.fechaEntrega ? {fechaEntrega:(extra || {}).fechaEntrega || hoyISO()} : {})}, texto + (e !== x.estado ? ` → ${STE[e].n}` : '')); } catch(e2) {} }
+// enganches desde presupuestos y OT
+async function stTrasPresupuesto(stId, numero){ const x = (S.servicios || []).find(y => y.id === stId); const p = stPresDe(numero); if (!x || !p) return;
+  const idx = ((p.versiones || [])[0] || {items:[]}).items.map(it => it.stCase).filter(i => i != null);
+  const C = clone(stCases(x)); idx.forEach(i => { if (C[i]) C[i].presupuestoId = numero; });
+  try { await patchST(stId, {...stEspejo(C), presupuestoId:numero}, `Presupuesto de reparación ${numero} creado`); } catch(e) {}
+  await stRecalc(stId, `Presupuesto ${numero}`); }
+async function stTrasOT(stId, ids){ const x = (S.servicios || []).find(y => y.id === stId); if (!x) return;
+  const C = clone(stCases(x)); ids.forEach(id => { const o = stOTDe(id); if (o && o.stCase != null && C[o.stCase]) C[o.stCase].otId = id; else { const c = C.find(c => !c.otId); if (c) c.otId = id; } });
+  try { await patchST(stId, {...stEspejo(C), otIds:[...new Set([...(x.otIds || []), ...ids])]}, `Aprobado por el cliente: ${ids.join(', ')} a la fábrica`); } catch(e) {}
+  await stRecalc(stId, 'OT generadas'); }
+async function stDesdeOT(stId, estado, texto, extra){ await stRecalc(stId, texto, extra); }
+
+function viewServicio(){
+  const T = (S.servicios || []).slice().sort((a,b) => String(b.id).localeCompare(String(a.id)));
+  const f = S.stf.est, q = S.bq.st || '';
+  const L = T.filter(x => (f === 'todos' || (f === 'abiertos' ? ST_ABIERTOS.includes(x.estado) : x.estado === f)) &&
+    (!q.trim() || coincide([x.id, (x.cliente || {}).nombre, (x.cliente || {}).empresa, ...stCases(x).flatMap(c => [c.desc, c.falla, c.presOrigen, c.presupuestoId])].join(' '), q)));
+  const ab = T.filter(x => ST_ABIERTOS.includes(x.estado)), esp = T.filter(x => x.estado === 'esperando_aprobacion'), listos = T.filter(x => x.estado === 'listo');
+  const nCases = L2 => L2.reduce((s, x) => s + stCases(x).length, 0);
+  const mes = hoyISO().slice(0, 7), entMes = T.filter(x => x.estado === 'entregado' && String(x.fechaEntrega || '').slice(0, 7) === mes);
+  return `<div class="top"><div><h1>Servicio técnico</h1><p>Cases que entran para mantenimiento o reparación: ingreso, diagnóstico, presupuesto de reparación, fábrica y entrega.</p></div>
+    <button class="btn pri" onclick="nuevoIngresoST()">+ Ingreso de cases</button></div>
+  <div class="kpis">
+    <div class="card kpi"><div class="l">En la fábrica</div><div class="v num">${nCases(ab)}</div><div class="s">${ab.length ? `${ab.length} ingreso${ab.length > 1 ? 's' : ''} · el más antiguo lleva ${Math.max(...ab.map(stDias))} días` : 'Ningún case ingresado'}</div></div>
+    <div class="card kpi"><div class="l">Esperando aprobación</div><div class="v num">${esp.length}</div><div class="s">Presupuesto enviado al cliente</div></div>
+    <div class="card kpi"><div class="l">Listos para retirar</div><div class="v num">${listos.length}</div><div class="s">${listos.length ? 'Avisar al cliente' : '—'}</div></div>
+    <div class="card kpi"><div class="l">Entregados este mes</div><div class="v num">${entMes.length}</div><div class="s">${nombreMes(mes)}</div></div></div>
+  <div class="row" style="margin-bottom:12px"><div class="seg">${[['abiertos','Abiertos'],['ingresado','Ingresados'],['diagnostico','Diagnóstico'],['esperando_aprobacion','Esperando'],['en_reparacion','En reparación'],['listo','Listos'],['entregado','Entregados'],['todos','Todos']].map(([k,n]) => `<button class="${f===k?'on':''}" onclick="S.stf.est='${k}';render()">${n}</button>`).join('')}</div>
+    ${buscador('st', 'Buscar N°, cliente, case o falla', 300)}</div>
+  ${loadingOr(`<div class="card">${L.length ? `<table class="t"><thead><tr><th>N°</th><th>Cases</th><th class="hide-m">Cliente</th><th class="hide-m">Falla</th><th class="r">Días</th><th>Estado</th></tr></thead><tbody>
+    ${L.map(x => { const C = stCases(x); return `<tr class="click" onclick="abrirST('${esc(x.id)}')"><td><b>${esc(x.id)}</b><div class="small muted">${fDate(x.fechaIngreso || x.creado)}</div></td>
+      <td>${esc(stResumen(x))}<div class="small muted">${esc([...new Set(C.map(c => ST_FAB[c.fabricante]).filter(Boolean))].join(', '))}${C.some(c => c.presOrigen) ? ' · ' + esc(C.map(c => c.presOrigen).filter(Boolean).join(', ')) : ''}${C.some(c => c.garantia === 'si') ? ' · <b>garantía</b>' : ''}</div><div class="show-m small">${esc((x.cliente || {}).nombre || '')}</div></td>
+      <td class="hide-m">${esc((x.cliente || {}).nombre || '—')}</td><td class="hide-m small">${esc(C.map(c => c.falla).filter(Boolean).join(' · ').slice(0, 90))}</td>
+      <td class="r num">${ST_ABIERTOS.includes(x.estado) ? stDias(x) : '—'}</td><td>${stTag(x.estado)}</td></tr>`; }).join('')}
+  </tbody></table>` : q.trim() ? sinResultados(q) : `<div class="empty"><b>Sin cases ${f === 'abiertos' ? 'en la fábrica' : 'en esta lista'}</b>Cargá un ingreso cuando un cliente traiga uno o más cases para reparar o hacer mantenimiento.</div>`}</div>`)}
+  ${stReglasHTML()}`;
+}
+
+// --- formulario de un case (en el ingreso y al agregar un case después)
+function stCaseFormHTML(i, solo){
   const presOpts = S.presupuestos.filter(p => p.estado === 'venta').map(p => `<option value="${esc(p.numero)}">${esc((p.cliente || {}).nombre || '')} · ${esc((p.productos || []).join(', '))}</option>`).join('');
-  const R = stReglas();
-  const r = await dialog('Ingreso de case al servicio técnico', `
+  return `<div class="card pad" data-sic="${i}" style="margin-top:12px;background:var(--surface-2, #faf9f7)">
+    <div class="row" style="justify-content:space-between"><b>${solo ? 'Case' : `Case ${i + 1}`}</b>${i > 0 && !solo ? `<button type="button" class="x" title="Quitar este case" onclick="stQuitarBloque(${i})">×</button>` : ''}</div>
+    <label class="f" id="si-casew-${i}" style="margin-top:8px;display:none">Case del cliente<span class="h">Cases de LFL vendidos a este cliente</span><select class="in" id="si-case-${i}" onchange="stAutoCase(${i})"></select></label>
+    <label class="f" style="margin-top:8px">Qué case trae *<input class="in" id="si-d-${i}" placeholder="Ej. Rack 8U con ruedas, case de consola DJM-900"></label>
+    <div class="grid3" style="gap:10px;margin-top:8px">
+      <label class="f">Fabricante<select class="in" id="si-fab-${i}">${Object.entries(ST_FAB).map(([k,n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
+      <label class="f">Presupuesto original<span class="h">Si es de LFL</span><input class="in" id="si-p-${i}" list="si-pl" placeholder="Ej. LFL-011" autocomplete="off" oninput="stAutoPres(${i})"></label>
+      <label class="f">¿En garantía?<select class="in" id="si-g-${i}">${Object.entries(ST_GARV).map(([k,n]) => `<option value="${k}" ${k==='revisar'?'selected':''}>${n}</option>`).join('')}</select></label></div>
+    <label class="f" style="margin-top:8px">Falla o pedido del cliente *<textarea class="in" id="si-f-${i}" rows="2" placeholder="Ej. cierre roto, rueda trabada, espuma gastada, mantenimiento general"></textarea></label>
+    <label class="f" style="margin-top:8px">Qué deja con el case<span class="h">Llaves, correas, el equipo adentro…</span><input class="in" id="si-a-${i}"></label>
+    <div id="si-en-${i}"></div>
+    ${i === 0 ? `<datalist id="si-pl">${presOpts}</datalist>` : ''}</div>`;
+}
+let _stCasesCli = [];
+function stAgregarBloque(){ const box = $('#si-cases'); if (!box) return; const n = box.querySelectorAll('[data-sic]').length; if (n >= 20) return;
+  const i = Math.max(-1, ...[...box.querySelectorAll('[data-sic]')].map(b => +b.dataset.sic)) + 1;
+  box.insertAdjacentHTML('beforeend', stCaseFormHTML(i)); stLlenarCases(i, _stCasesCli, null, true); stNumerarBloques(); $('#si-d-' + i)?.focus(); }
+function stQuitarBloque(i){ document.querySelector(`[data-sic="${i}"]`)?.remove(); stNumerarBloques(); }
+function stNumerarBloques(){ const B = [...document.querySelectorAll('#si-cases [data-sic]')]; B.forEach((b, k) => { const t = b.querySelector('b'); if (t) t.textContent = B.length > 1 ? `Case ${k + 1}` : 'Case'; });
+  const n = $('#si-n'); if (n) n.textContent = B.length > 1 ? `${B.length} cases en este ingreso` : ''; }
+function stLeerBloque(b){ const i = b.dataset.sic, v = k => (($('#si-' + k + '-' + i) || {}).value || '').trim();
+  const pn = v('p').toUpperCase(); const pres = pn ? S.presupuestos.find(p => String(p.numero).toUpperCase() === pn) : null;
+  const cv = v('case'); const reng = pres && cv.split('|')[0] === pres.id ? +cv.split('|')[1] : null;
+  return {i, desc:v('d'), fab:v('fab'), pn, pres, reng, gar:v('g') || 'revisar', falla:v('f'), acc:v('a')}; }
+function stValidarBloques(L){
+  for (let k = 0; k < L.length; k++) { const c = L[k], n = L.length > 1 ? ` del case ${k + 1}` : '';
+    if (!c.desc) { toast(`Indicá qué case trae${n}`); return false; }
+    if (!c.falla) { toast(`Indicá la falla o el pedido${n}`); return false; }
+    if (c.pn && !c.pres) { toast(`No encuentro el presupuesto ${c.pn}${n}. Revisalo o dejalo vacío.`); return false; } }
+  return true; }
+const stCaseDeBloque = c => ({desc:c.desc, fabricante: c.pres ? 'lfl' : c.fab, presOrigen: c.pres ? c.pres.id : '', ...(c.reng != null ? {renglonOrigen:c.reng} : {}), garantia:c.gar, falla:c.falla, accesorios:c.acc, diagnostico:stDiagVacio()});
+
+async function nuevoIngresoST(){
+  const cliOpts = S.clientes.map(c => `<option value="${esc(stCliLabel(c))}">`).join('');
+  const R = stReglas(); _stCasesCli = [];
+  const r = await dialog('Ingreso de cases al servicio técnico', `
     <div class="grid2" style="gap:10px">
       <label class="f">Cliente *<span class="h">Elegí uno agendado y se completa el resto</span><input class="in" id="si-c" list="si-cl" autocomplete="off" oninput="stAutoCli()"><datalist id="si-cl">${cliOpts}</datalist></label>
       <label class="f">WhatsApp<span class="h">Si es nuevo, con código de país</span><input class="in" id="si-t" inputmode="tel" onchange="stAutoTel()"></label></div>
     <div id="si-info"></div>
-    <label class="f" id="si-casew" style="margin-top:10px;display:none">Case del cliente<span class="h">Cases de LFL vendidos a este cliente</span><select class="in" id="si-case" onchange="stAutoCase()"></select></label>
-    <label class="f" style="margin-top:10px">Qué case trae *<input class="in" id="si-d" placeholder="Ej. Rack 8U con ruedas, case de consola DJM-900"></label>
-    <div class="grid3" style="gap:10px;margin-top:10px">
-      <label class="f">Fabricante<select class="in" id="si-fab">${Object.entries(ST_FAB).map(([k,n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
-      <label class="f">Presupuesto original<span class="h">Si es de LFL</span><input class="in" id="si-p" list="si-pl" placeholder="Ej. LFL-011" autocomplete="off" oninput="stAutoPres()"><datalist id="si-pl">${presOpts}</datalist></label>
-      <label class="f">¿En garantía?<select class="in" id="si-g">${Object.entries(ST_GARV).map(([k,n]) => `<option value="${k}" ${k==='revisar'?'selected':''}>${n}</option>`).join('')}</select></label></div>
-    <label class="f" style="margin-top:10px">Falla o pedido del cliente *<textarea class="in" id="si-f" rows="3" placeholder="Ej. cierre roto, rueda trabada, espuma gastada, mantenimiento general"></textarea></label>
-    <div class="grid2" style="gap:10px;margin-top:10px">
-      <label class="f">Qué deja con el case<span class="h">Llaves, correas, el equipo adentro…</span><input class="in" id="si-a"></label>
-      <label class="f">Fecha de ingreso<input class="in" type="date" id="si-fe" value="${hoyISO()}"></label></div>
+    <div id="si-cases" style="max-height:52vh;overflow:auto">${stCaseFormHTML(0)}</div>
+    <div class="row" style="justify-content:space-between;margin-top:10px"><button type="button" class="btn sm" onclick="stAgregarBloque()">+ Agregar otro case</button><span class="small muted" id="si-n"></span></div>
+    <label class="f" style="margin-top:10px;max-width:220px">Fecha de ingreso<input class="in" type="date" id="si-fe" value="${hoyISO()}"></label>
     <p class="small muted" style="margin-bottom:0">Las fotos se agregan después, en la ficha del ingreso.</p>`, 'Registrar ingreso', () => {
-      const cn = $('#si-c').value.trim(), d = $('#si-d').value.trim(), fa = $('#si-f').value.trim();
-      const pn = $('#si-p').value.trim().toUpperCase(); const pres = pn ? S.presupuestos.find(p => String(p.numero).toUpperCase() === pn) : null;
-      if (!cn && !(pres && pres.cliente)) { toast('Indicá el cliente'); return false; }
-      if (!d) { toast('Indicá qué case trae'); return false; }
-      if (!fa) { toast('Indicá la falla o el pedido'); return false; }
-      if (pn && !pres) { toast(`No encuentro el presupuesto ${pn}. Revisalo o dejalo vacío.`); return false; }
-      const cv = ($('#si-case') || {}).value || ''; const reng = pres && cv.split('|')[0] === pres.id ? +cv.split('|')[1] : null;
-      return {cn, tel:$('#si-t').value.trim(), d, fab:$('#si-fab').value, pres, reng, gar:$('#si-g').value, fa, acc:$('#si-a').value.trim(), fe:$('#si-fe').value || hoyISO()}; });
+      const cn = $('#si-c').value.trim(); const L = [...document.querySelectorAll('#si-cases [data-sic]')].map(stLeerBloque);
+      if (!L.length) { toast('Agregá al menos un case'); return false; }
+      if (!cn && !L.some(c => c.pres && c.pres.cliente)) { toast('Indicá el cliente'); return false; }
+      if (!stValidarBloques(L)) return false;
+      return {cn, tel:$('#si-t').value.trim(), L, fe:$('#si-fe').value || hoyISO()}; });
   if (!r) return;
-  if (r.fab === 'otro' && R.otros === 'no' && !(await dialog('Case de otro fabricante', 'Según las reglas cargadas, los cases de otros fabricantes <b>no se reciben</b>. ¿Registrar el ingreso igual?', 'Registrar igual'))) return;
-  let cli = null;
-  const cSel = S.clientes.find(c => (c.nombre + (c.empresa ? ' · ' + c.empresa : '')) === r.cn);
+  if (r.L.some(c => c.fab === 'otro' && !c.pres) && R.otros === 'no' && !(await dialog('Case de otro fabricante', 'Según las reglas cargadas, los cases de otros fabricantes <b>no se reciben</b>. ¿Registrar el ingreso igual?', 'Registrar igual'))) return;
+  let cli = null; const conPres = r.L.find(c => c.pres && c.pres.cliente);
+  const cSel = S.clientes.find(c => stCliLabel(c) === r.cn);
   if (cSel) cli = {clienteId:cSel.id, nombre:cSel.nombre || '', empresa:cSel.empresa || '', telefono:cSel.telefono || '', email:cSel.email || '', tipoDoc:cSel.tipoDoc || 'ruc', documento:cSel.documento || '', razonSocial:cSel.razonSocial || ''};
-  else if (!r.cn && r.pres) cli = clone(r.pres.cliente);
+  else if (!r.cn && conPres) cli = clone(conPres.pres.cliente);
   else { cli = {nombre:r.cn, empresa:'', telefono:r.tel, email:'', tipoDoc:'ruc', documento:'', razonSocial:''}; const cid = await asegurarCliente(cli); if (cid) cli.clienteId = cid; }
   if (r.tel && !cli.telefono) cli.telefono = r.tel;
+  const C = r.L.map(stCaseDeBloque);
   const id = await siguienteST();
-  try { await put('servicios', id, {numero:id, fechaIngreso:r.fe, cliente:cli, caseDesc:r.d, fabricante: r.pres ? 'lfl' : r.fab, presOrigen: r.pres ? r.pres.id : '', ...(r.reng != null ? {renglonOrigen:r.reng} : {}), garantia:r.gar, falla:r.fa, accesorios:r.acc,
-    fotos:[], estado:'ingresado', diagnostico:{lineas:[], horas:'', obs:''}, presupuestoId:null, otIds:[],
-    historial:[{fecha:now(), por:S.me, texto:`Ingreso registrado${r.pres ? ' · case de ' + r.pres.numero + (r.reng != null ? ', renglón ' + (r.reng + 1) : '') : ''}`}], creado:now(), creadoPor:S.me}); } catch(e) { return; }
+  try { await put('servicios', id, {numero:id, fechaIngreso:r.fe, cliente:cli, ...stEspejo(C), accesorios:'', fotos:[], estado:'ingresado', presupuestoId:null, otIds:[],
+    historial:[{fecha:now(), por:S.me, texto:`Ingreso registrado: ${C.length > 1 ? C.length + ' cases' : '1 case'}${C.some(c => c.presOrigen) ? ' · de ' + [...new Set(C.map(c => c.presOrigen).filter(Boolean))].join(', ') : ''}`}], creado:now(), creadoPor:S.me}); } catch(e) { return; }
   toast(`${id} registrado`); abrirST(id);
   if (await dialog('Comprobante de ingreso', `<p style="margin-top:0">${esc(id)} quedó registrado. ¿Generar el comprobante de ingreso para imprimir o mandar al cliente?</p>`, 'Generar comprobante')) pdfIngresoST(id);
 }
+async function stAgregarCase(){ const x = stActual(); if (!x) return; const cli = x.cliente || {};
+  const c0 = cli.clienteId && S.clientes.find(c => c.id === cli.clienteId); _stCasesCli = c0 ? stCasesDe(stPresDeCliente(c0)) : [];
+  const pr = dialog(`Agregar un case a ${x.id}`, `<div id="si-cases">${stCaseFormHTML(0, true)}</div>`, 'Agregar case', () => { const L = [...document.querySelectorAll('#si-cases [data-sic]')].map(stLeerBloque); return stValidarBloques(L) ? L[0] : false; });
+  stLlenarCases(0, _stCasesCli, null, true); const r = await pr;
+  if (!r) return; await stPatchCases(x, C => C.push(stCaseDeBloque(r)), `Case agregado: ${r.desc}`); await stRecalc(x.id, 'Case agregado'); }
 
 // --- autocompletado del ingreso: cliente agendado → contacto y sus cases de LFL; presupuesto → cliente y case
 const stCliLabel = c => c.nombre + (c.empresa ? ' · ' + c.empresa : '');
@@ -4027,87 +4096,104 @@ function stEntregaDe(p){ const f = (S.ots || []).filter(o => o.presupuestoId ===
   return f ? {f, txt:'entregado el ' + fDate(f)} : p.cerradoAt ? {f:String(p.cerradoAt).slice(0, 10), txt:'vendido el ' + fDate(p.cerradoAt)} : null; }
 function stCasesDe(lista){ return lista.flatMap(p => { const ver = (p.versiones || [])[(p.versiones || []).length - 1] || {}; const en = stEntregaDe(p);
   return (ver.items || []).map((it, i) => ({v:`${p.id}|${i}`, p, it, txt:`${p.numero} · ${it.nombre || it.codigo}${it.medidas ? ' (' + it.medidas + ')' : ''}${en ? ' · ' + en.txt : ''}`})); }); }
-function stLlenarCases(cases, sel){ const w = $('#si-casew'), s = $('#si-case'); if (!w || !s) return;
+const stBloques = () => [...document.querySelectorAll('#si-cases [data-sic]')].map(b => +b.dataset.sic);
+function stLlenarCases(i, cases, sel, sinAuto){ const w = $('#si-casew-' + i), s = $('#si-case-' + i); if (!w || !s) return;
   if (!cases.length) { w.style.display = 'none'; s.innerHTML = ''; return; }
+  const prev = s.value;
   s.innerHTML = `<option value="">Otro case (no está en la lista)</option>` + cases.map(c => `<option value="${esc(c.v)}">${esc(c.txt)}</option>`).join('');
-  w.style.display = ''; const elegido = sel || (cases.length === 1 ? cases[0].v : ''); if (elegido) { s.value = elegido; stAutoCase(); } }
+  w.style.display = ''; const elegido = sel || prev || (!sinAuto && cases.length === 1 ? cases[0].v : ''); if (elegido) { s.value = elegido; stAutoCase(i); } }
 function stInfoCli(c){ const box = $('#si-info'); if (!box) return; if (!c) { box.innerHTML = ''; return; }
   const prev = (S.servicios || []).filter(x => (x.cliente || {}).clienteId === c.id);
   const datos = [c.empresa, c.documento ? (c.tipoDoc === 'ci' ? 'CI ' : 'RUC ') + c.documento : '', c.email, c.ciudad].filter(Boolean).map(esc).join(' · ');
-  box.innerHTML = `<div class="note ok" style="margin-top:10px;font-size:13px">${IC.check}<div>Cliente agendado: <b>${esc(c.nombre)}</b>${datos ? ' · ' + datos : ''}${prev.length ? `<br>Ingresos anteriores al servicio técnico: ${prev.map(x => `${esc(x.id)} (${esc((STE[x.estado] || {}).n || x.estado)})`).join(', ')}` : ''}</div></div>`; }
+  box.innerHTML = `<div class="note ok" style="margin-top:10px;font-size:13px">${IC.check}<div>Cliente agendado: <b>${esc(c.nombre)}</b>${datos ? ' · ' + datos : ''}${_stCasesCli.length > 1 ? `<br>Tiene ${_stCasesCli.length} cases de LFL: elegí uno en cada case, o sumá más con "+ Agregar otro case".` : ''}${prev.length ? `<br>Ingresos anteriores al servicio técnico: ${prev.map(x => `${esc(x.id)} (${esc((STE[x.estado] || {}).n || x.estado)})`).join(', ')}` : ''}</div></div>`; }
 function stAutoCli(){ const v = $('#si-c').value.trim(); const c = S.clientes.find(x => stCliLabel(x) === v);
-  stInfoCli(c || null); if (!c) { stLlenarCases([]); return; }
-  if (c.telefono) $('#si-t').value = c.telefono;
-  stLlenarCases(stCasesDe(stPresDeCliente(c))); }
+  _stCasesCli = c ? stCasesDe(stPresDeCliente(c)) : []; stInfoCli(c || null);
+  if (c && c.telefono) $('#si-t').value = c.telefono;
+  stBloques().forEach((i, k) => stLlenarCases(i, _stCasesCli, null, k > 0)); }
 function stAutoTel(){ if ($('#si-c').value.trim()) return; const t = soloDig($('#si-t').value); if (t.length < 7) return;
   const c = S.clientes.find(x => soloDig(x.telefono).endsWith(t.slice(-9)) || soloDig(x.telefono) === t); if (!c) return;
   $('#si-c').value = stCliLabel(c); stAutoCli(); }
-function stAutoCase(){ const v = $('#si-case').value; const fab = $('#si-fab'); if (!v) return;
-  const [pid, i] = v.split('|'); const p = S.presupuestos.find(x => x.id === pid); if (!p) return;
-  const ver = (p.versiones || [])[(p.versiones || []).length - 1] || {}; const it = (ver.items || [])[+i]; if (!it) return;
-  $('#si-d').value = (it.nombre || it.codigo || '') + (it.medidas ? ' (' + it.medidas + ')' : ''); $('#si-p').value = p.numero; fab.value = 'lfl';
-  const en = stEntregaDe(p); const box = $('#si-info');
-  if (en && box) { const dias = Math.round((Date.parse(hoyISO() + 'T12:00:00') - Date.parse(en.f + 'T12:00:00')) / 864e5);
-    box.querySelector('[data-en]')?.remove(); box.insertAdjacentHTML('beforeend', `<div data-en class="small muted" style="margin-top:6px">${esc(p.numero)}: ${esc(en.txt)}, hace ${fmtN(dias)} días. Revisá si corresponde garantía.</div>`); } }
-function stAutoPres(){ const pn = $('#si-p').value.trim().toUpperCase(); const p = pn ? S.presupuestos.find(x => String(x.numero).toUpperCase() === pn) : null; if (!p) return;
-  const sel = $('#si-case') && $('#si-case').value; if (sel && sel.split('|')[0] === p.id) return;
+function stAutoCase(i){ const s = $('#si-case-' + i); const v = s && s.value; if (!v) return;
+  const [pid, k] = v.split('|'); const p = S.presupuestos.find(x => x.id === pid); if (!p) return;
+  const ver = (p.versiones || [])[(p.versiones || []).length - 1] || {}; const it = (ver.items || [])[+k]; if (!it) return;
+  $('#si-d-' + i).value = (it.nombre || it.codigo || '') + (it.medidas ? ' (' + it.medidas + ')' : ''); $('#si-p-' + i).value = p.numero; $('#si-fab-' + i).value = 'lfl';
+  const en = stEntregaDe(p); const box = $('#si-en-' + i);
+  if (box) box.innerHTML = en ? `<div class="small muted" style="margin-top:6px">${esc(p.numero)}: ${esc(en.txt)}, hace ${fmtN(Math.round((Date.parse(hoyISO() + 'T12:00:00') - Date.parse(en.f + 'T12:00:00')) / 864e5))} días. Revisá si corresponde garantía.</div>` : ''; }
+function stAutoPres(i){ const pn = ($('#si-p-' + i).value || '').trim().toUpperCase(); const p = pn ? S.presupuestos.find(x => String(x.numero).toUpperCase() === pn) : null; if (!p) return;
+  const sel = $('#si-case-' + i) && $('#si-case-' + i).value; if (sel && sel.split('|')[0] === p.id) return;
+  const ci = $('#si-c');
   const c = p.cliente && (S.clientes.find(x => x.id === p.cliente.clienteId) || S.clientes.find(x => normTxt(x.nombre) === normTxt(p.cliente.nombre)));
-  if (c) { $('#si-c').value = stCliLabel(c); stInfoCli(c); if (c.telefono) $('#si-t').value = c.telefono; stLlenarCases(stCasesDe(stPresDeCliente(c)), `${p.id}|0`); }
-  else { if (!$('#si-c').value.trim() && p.cliente) { $('#si-c').value = p.cliente.nombre || ''; if (p.cliente.telefono) $('#si-t').value = p.cliente.telefono; } stLlenarCases(stCasesDe([p]), `${p.id}|0`); } }
+  if (c && ci && !ci.value.trim()) { ci.value = stCliLabel(c); _stCasesCli = stCasesDe(stPresDeCliente(c)); stInfoCli(c); if (c.telefono) $('#si-t').value = c.telefono; stBloques().forEach(j => j !== i && stLlenarCases(j, _stCasesCli, null, true)); }
+  else if (!c && ci && !ci.value.trim() && p.cliente) { ci.value = p.cliente.nombre || ''; if (p.cliente.telefono) $('#si-t').value = p.cliente.telefono; }
+  const lista = c && _stCasesCli.some(x => x.p.id === p.id) ? _stCasesCli : stCasesDe([p]);
+  stLlenarCases(i, lista, `${p.id}|0`); }
 
 function abrirST(id){ S.stId = id; if (S.route !== 'servicio') go('servicio'); dibujarST(); }
 function cerrarST(){ S.stId = null; document.querySelector('.st-ov')?.remove(); }
-function stOrigenHTML(x){
-  if (!x.presOrigen) return '';
-  const p = S.presupuestos.find(y => y.id === x.presOrigen);
-  if (!p) return `<div class="card pad"><h3>Case original</h3><div class="small muted">El presupuesto ${esc(x.presOrigen)} ya no está en el sistema.</div></div>`;
-  const ver = (p.versiones || [])[(p.versiones || []).length - 1] || {};
-  const ots = (S.ots || []).filter(o => o.presupuestoId === p.id);
-  return `<div class="card pad"><div class="row" style="justify-content:space-between"><h3>Case original · <a href="#" onclick="cerrarST();go('presupuestos');openDetail('${esc(p.id)}');return false">${esc(p.numero)}</a></h3>
-      <span class="small muted">${p.cerradoAt ? 'Vendido el ' + fDate(p.cerradoAt) : ''}${ots.length ? ' · entregado ' + (ots.map(o => o.fechaEntrega).filter(Boolean).sort().pop() ? fDate(ots.map(o => o.fechaEntrega).filter(Boolean).sort().pop()) : 'sin fecha') : ''}</span></div>
-    ${(ver.items || []).map((it, ri) => `<div style="margin-top:8px${x.renglonOrigen === ri ? ';background:var(--warn-soft);border-radius:6px;padding:6px 8px' : x.renglonOrigen != null ? ';opacity:.55' : ''}">${x.renglonOrigen === ri ? '<span class="small" style="font-weight:700">Este es el case que ingresó · </span>' : ''}<b>${esc(it.codigo)}</b> ${esc(it.nombre)}${it.medidas ? ` · <span class="num">${esc(it.medidas)}</span>` : ''} · ${esc(it.cantidad)} u
-      ${(it.lineas || []).length ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer">Materiales (${it.lineas.length})</summary><ul style="margin:6px 0 0;padding-left:18px">${it.lineas.map(l => `<li>${esc(l.nombre)}: ${fmtN(l.cant, 2)} ${esc(l.unidad || '')}</li>`).join('')}</ul></details>` : ''}</div>`).join('')}</div>`;
+function stOrigenHTML(c){
+  if (!c.presOrigen) return '';
+  const p = S.presupuestos.find(y => y.id === c.presOrigen);
+  if (!p) return `<div class="small muted" style="margin-top:8px">El presupuesto original ${esc(c.presOrigen)} ya no está en el sistema.</div>`;
+  const ver = (p.versiones || [])[(p.versiones || []).length - 1] || {}; const en = stEntregaDe(p);
+  return `<details style="margin-top:10px" ${c.renglonOrigen != null ? '' : 'open'}><summary class="small" style="cursor:pointer"><b>Case original · <a href="#" onclick="cerrarST();go('presupuestos');openDetail('${esc(p.id)}');return false">${esc(p.numero)}</a></b>${en ? ' · ' + esc(en.txt) : ''}</summary>
+    ${(ver.items || []).map((it, ri) => `<div style="margin-top:8px${c.renglonOrigen === ri ? ';background:var(--warn-soft);border-radius:6px;padding:6px 8px' : c.renglonOrigen != null ? ';opacity:.55' : ''}">${c.renglonOrigen === ri ? '<span class="small" style="font-weight:700">Este es el case que ingresó · </span>' : ''}<b>${esc(it.codigo)}</b> ${esc(it.nombre)}${it.medidas ? ` · <span class="num">${esc(it.medidas)}</span>` : ''} · ${esc(it.cantidad)} u
+      ${(it.lineas || []).length ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer">Materiales (${it.lineas.length})</summary><ul style="margin:6px 0 0;padding-left:18px">${it.lineas.map(l => `<li>${esc(l.nombre)}: ${fmtN(l.cant, 2)} ${esc(l.unidad || '')}</li>`).join('')}</ul></details>` : ''}</div>`).join('')}</details>`;
 }
-function stDiagHTML(x, editable){
-  const D = x.diagnostico || {lineas:[]}; const L = D.lineas || [];
+function stDiagHTML(c, i, editable){
+  const D = c.diagnostico || stDiagVacio(); const L = D.lineas || [];
   const rapidos = [['cierre','Cierre'],['bisagra','Bisagra'],['manija','Manija'],['rueda','Rueda'],['esquinero','Esquinero'],['espuma','Espuma'],['forro','Forro'],['placa','Placa'],['perfil','Perfil']].filter(([r]) => matByRol(r));
   const tot = L.reduce((s,l) => s + (+l.precio || 0) * (+l.cant || 0), 0);
-  return `<div class="card pad"><h3 style="margin-bottom:10px">Diagnóstico</h3>
-    ${editable && rapidos.length ? `<div class="row small" style="gap:6px;margin-bottom:10px">Cambiar: ${rapidos.map(([r,n]) => `<button class="btn sm" onclick="stAddLinea('${r}')">+ ${n}</button>`).join('')}</div>` : ''}
+  return `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><h3 style="margin-bottom:8px;font-size:15px">Diagnóstico</h3>
+    ${editable && rapidos.length ? `<div class="row small" style="gap:6px;margin-bottom:10px">Cambiar: ${rapidos.map(([r,n]) => `<button class="btn sm" onclick="stAddLinea(${i},'${r}')">+ ${n}</button>`).join('')}</div>` : ''}
     ${L.length ? `<table class="lines"><thead><tr><th>Repuesto / material</th><th class="r" style="width:90px">Cant.</th><th class="r hide-m" style="width:110px">Costo</th><th class="r" style="width:110px">Subtotal</th>${editable ? '<th style="width:30px"></th>' : ''}</tr></thead><tbody>
-      ${L.map((l, j) => `<tr><td>${editable ? `<select class="in" onchange="stLineaMat(${j},this.value)">${S.materiales.map(m => `<option value="${esc(m.id)}" ${m.id===l.materialId?'selected':''}>${esc(m.nombre)} (${esc(m.unidad)})</option>`).join('')}</select>` : `${esc(l.nombre)} <span class="muted small">(${esc(l.unidad || '')})</span>`}</td>
-        <td>${editable ? `<input class="in r" type="number" min="0" step="0.01" value="${esc(l.cant)}" onchange="stLineaCant(${j},this.value)">` : `<div class="r num">${fmtN(l.cant, 2)}</div>`}</td>
-        <td class="r num hide-m small">${gs(l.precio)}</td><td class="r num">${gs((+l.precio || 0) * (+l.cant || 0))}</td>${editable ? `<td><button class="x" onclick="stQuitarLinea(${j})">×</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<p class="small muted" style="margin:0 0 8px">${editable ? 'Agregá lo que hay que cambiar con los botones de arriba o con "+ Otro material".' : 'Sin repuestos cargados.'}</p>`}
-    ${editable ? `<button class="btn sm ghost" style="margin-top:6px" onclick="stAddLinea('')">+ Otro material</button>` : ''}
-    <div class="grid2" style="gap:10px;margin-top:12px">
-      <label class="f">Horas de trabajo<input class="in r" type="number" min="0" step="0.25" value="${esc(D.horas ?? '')}" ${editable ? '' : 'disabled'} onchange="stDiag('horas',Math.max(0,pf(this.value)))"></label>
+      ${L.map((l, j) => `<tr><td>${editable ? `<select class="in" onchange="stLineaMat(${i},${j},this.value)">${S.materiales.map(m => `<option value="${esc(m.id)}" ${m.id===l.materialId?'selected':''}>${esc(m.nombre)} (${esc(m.unidad)})</option>`).join('')}</select>` : `${esc(l.nombre)} <span class="muted small">(${esc(l.unidad || '')})</span>`}</td>
+        <td>${editable ? `<input class="in r" type="number" min="0" step="0.01" value="${esc(l.cant)}" onchange="stLineaCant(${i},${j},this.value)">` : `<div class="r num">${fmtN(l.cant, 2)}</div>`}</td>
+        <td class="r num hide-m small">${gs(l.precio)}</td><td class="r num">${gs((+l.precio || 0) * (+l.cant || 0))}</td>${editable ? `<td><button class="x" onclick="stQuitarLinea(${i},${j})">×</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<p class="small muted" style="margin:0 0 8px">${editable ? 'Agregá lo que hay que cambiar con los botones de arriba o con "+ Otro material".' : 'Sin repuestos cargados.'}</p>`}
+    ${editable ? `<button class="btn sm ghost" style="margin-top:6px" onclick="stAddLinea(${i},'')">+ Otro material</button>` : ''}
+    <div class="grid2" style="gap:10px;margin-top:10px">
+      <label class="f">Horas de trabajo<input class="in r" type="number" min="0" step="0.25" value="${esc(D.horas ?? '')}" ${editable ? '' : 'disabled'} onchange="stDiag(${i},'horas',Math.max(0,pf(this.value)))"></label>
       <div class="small" style="align-self:end">Costo de repuestos: <b class="num">${gs(tot)}</b></div></div>
-    <label class="f" style="margin-top:10px">Observaciones del diagnóstico<textarea class="in" rows="2" ${editable ? '' : 'disabled'} onchange="stDiag('obs',this.value.trim())">${esc(D.obs || '')}</textarea></label></div>`;
+    <label class="f" style="margin-top:10px">Observaciones del diagnóstico<textarea class="in" rows="2" ${editable ? '' : 'disabled'} onchange="stDiag(${i},'obs',this.value.trim())">${esc(D.obs || '')}</textarea></label></div>`;
+}
+function stCaseCardHTML(x, c, i, n){
+  const final = ['entregado','devuelto'].includes(x.estado), editable = ['ingresado','diagnostico'].includes(x.estado) && stPendiente(c);
+  const pres = stPresDe(c.presupuestoId), ot = stOTDe(c.otId);
+  const estadoCase = ot ? `${otTag(ot.estado)} <a href="#" class="small" onclick="cerrarST();go('ot');abrirOT('${esc(ot.id)}');return false">${esc(ot.id)}${ot.sinCargo ? ' · sin cargo' : ''}</a>`
+    : pres ? `${estTag(pres.estado, pres.aprobado)} <a href="#" class="small" onclick="cerrarST();go('presupuestos');openDetail('${esc(pres.id)}');return false">${esc(pres.numero)}</a>` : '';
+  return `<div class="card pad"><div class="row" style="justify-content:space-between;align-items:center"><h3>${n > 1 ? `Case ${i + 1} de ${n}` : 'Case'}</h3><div class="row" style="gap:6px">${estadoCase}${n > 1 && editable && !final ? `<button class="x" title="Quitar este case del ingreso" onclick="stQuitarCase(${i})">×</button>` : ''}</div></div>
+    <label class="f" style="margin-top:8px">Qué case trae<input class="in" value="${esc(c.desc || '')}" ${final ? 'disabled' : ''} onchange="stCaseCampo(${i},'desc',this.value.trim())"></label>
+    <div class="grid2" style="gap:10px;margin-top:8px">
+      <label class="f">Fabricante<select class="in" ${final ? 'disabled' : ''} onchange="stCaseCampo(${i},'fabricante',this.value)">${Object.entries(ST_FAB).map(([k,v]) => `<option value="${k}" ${c.fabricante===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      <label class="f">¿En garantía?<select class="in" ${final ? 'disabled' : ''} onchange="stCaseCampo(${i},'garantia',this.value)">${Object.entries(ST_GARV).map(([k,v]) => `<option value="${k}" ${c.garantia===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
+    <label class="f" style="margin-top:8px">Falla o pedido del cliente<textarea class="in" rows="2" ${final ? 'disabled' : ''} onchange="stCaseCampo(${i},'falla',this.value.trim())">${esc(c.falla || '')}</textarea></label>
+    <label class="f" style="margin-top:8px">Qué dejó con el case<input class="in" value="${esc(c.accesorios || '')}" ${final ? 'disabled' : ''} onchange="stCaseCampo(${i},'accesorios',this.value.trim())"></label>
+    ${stOrigenHTML(c)}
+    ${x.estado !== 'ingresado' ? stDiagHTML(c, i, editable) : ''}</div>`;
 }
 function dibujarST(){
   const x = stActual(); const prev = document.querySelector('.st-ov'); const scroll = prev ? prev.querySelector('.drawer').scrollTop : 0;
   if (!x) { prev?.remove(); return; }
-  const R = stReglas(), final = ['entregado','devuelto'].includes(x.estado), editable = ['ingresado','diagnostico'].includes(x.estado);
-  const pres = x.presupuestoId ? S.presupuestos.find(p => p.id === x.presupuestoId) : null;
-  const ots = (S.ots || []).filter(o => o.servicioId === x.id || (x.otIds || []).includes(o.id));
+  const C = stCases(x), R = stReglas(), final = ['entregado','devuelto'].includes(x.estado);
+  const pend = C.map((c, i) => ({c, i})).filter(o => stPendiente(o.c));
+  const pendGar = pend.filter(o => o.c.garantia === 'si');
+  const ots = (S.ots || []).filter(o => o.servicioId === x.id);
   const acts = [];
   if (x.estado === 'ingresado') acts.push(`<button class="btn pri" onclick="stEstado('diagnostico','Empieza el diagnóstico')">Empezar diagnóstico</button>`);
-  if (x.estado === 'diagnostico') {
-    acts.push(`<button class="btn pri" onclick="presupuestoReparacion()">Generar presupuesto de reparación</button>`);
-    if (x.garantia === 'si' && R.garantia !== 'cotiza') acts.push(`<button class="btn" onclick="repararSinCargo()">Reparar sin cargo (garantía)</button>`); }
-  if (x.estado === 'esperando_aprobacion' && pres && pres.estado === 'perdido') acts.push(`<button class="btn pri" onclick="presupuestoReparacion()">Nuevo presupuesto</button>`);
-  if (x.estado === 'listo') { const pend = ots.find(o => o.estado === 'terminada');
-    acts.push(pend ? `<button class="btn pri" onclick="cerrarST();abrirOT('${esc(pend.id)}')">Entregar al cliente (${esc(pend.id)})</button>` : `<button class="btn pri" onclick="entregarST()">Entregar al cliente</button>`); }
+  if (x.estado === 'diagnostico' && pend.length) {
+    acts.push(`<button class="btn pri" onclick="presupuestoReparacion()">Generar presupuesto de reparación${C.length > 1 ? ` (${pend.length} case${pend.length > 1 ? 's' : ''})` : ''}</button>`);
+    if (pendGar.length && R.garantia !== 'cotiza') acts.push(`<button class="btn" onclick="repararSinCargo()">Reparar sin cargo (garantía${C.length > 1 ? ', ' + pendGar.length + ' case' + (pendGar.length > 1 ? 's' : '') : ''})</button>`); }
+  if (x.estado === 'listo') { const pt = ots.find(o => o.estado === 'terminada');
+    acts.push(pt ? `<button class="btn pri" onclick="cerrarST();abrirOT('${esc(pt.id)}')">Entregar al cliente (${esc(pt.id)})</button>` : `<button class="btn pri" onclick="entregarST()">Entregar al cliente</button>`); }
   acts.push(`<button class="btn" onclick="pdfIngresoST('${esc(x.id)}')">Comprobante de ingreso</button>`);
   if (waActivo()) acts.push(`<button class="btn" onclick="pdfIngresoST('${esc(x.id)}',true)">Comprobante por WhatsApp</button>`);
   if (!final && !['en_reparacion','listo'].includes(x.estado)) acts.push(`<button class="btn bad" onclick="devolverST()">Devolver sin reparar</button>`);
   const ix = ST_PASOS.indexOf(x.estado); const cli = x.cliente || {}; const tel = String(cli.telefono || '').replace(/\D/g, '');
   const avisos = [];
-  if (x.garantia === 'si') avisos.push(`En garantía. Regla cargada: <b>${esc(ST_GAR[R.garantia])}</b>${R.garantia === 'caso' ? ' (pendiente de definir con Leo y Limber)' : ''}.`);
-  if (x.fabricante === 'otro') avisos.push(`Case de otro fabricante. Regla cargada: <b>${esc(ST_OTROS[R.otros])}</b>.`);
+  if (C.some(c => c.garantia === 'si')) avisos.push(`${C.length > 1 ? 'Hay cases' : 'Case'} en garantía. Regla cargada: <b>${esc(ST_GAR[R.garantia])}</b>${R.garantia === 'caso' ? ' (pendiente de definir con Leo y Limber)' : ''}.`);
+  if (C.some(c => c.fabricante === 'otro')) avisos.push(`${C.length > 1 ? 'Hay cases' : 'Case'} de otro fabricante. Regla cargada: <b>${esc(ST_OTROS[R.otros])}</b>.`);
   const inner = `<div class="dr-h"><div class="row" style="justify-content:space-between;align-items:flex-start">
       <div><div class="row" style="gap:10px"><h1>${esc(x.id)}</h1>${stTag(x.estado)}</div>
-        <div class="muted" style="margin-top:4px">${esc(x.caseDesc || '')} · ${esc(cli.nombre || '')}${cli.empresa ? ' · ' + esc(cli.empresa) : ''}${tel ? ` · <a href="https://wa.me/${esc(tel)}" target="_blank" rel="noopener">+${esc(tel)}</a>` : ''}</div></div>
+        <div class="muted" style="margin-top:4px">${esc(stResumen(x))} · ${esc(cli.nombre || '')}${cli.empresa ? ' · ' + esc(cli.empresa) : ''}${tel ? ` · <a href="https://wa.me/${esc(tel)}" target="_blank" rel="noopener">+${esc(tel)}</a>` : ''}</div></div>
       <button class="x" style="font-size:26px" onclick="cerrarST()" aria-label="Cerrar">×</button></div>
     ${x.estado !== 'devuelto' ? `<div class="steps">${ST_PASOS.map((s,i) => `<i class="${i < ix ? 'on' : i === ix ? 'cur' : ''}" title="${STE[s].n}"></i>`).join('')}</div>` : ''}
     ${acts.length ? `<div class="row" style="margin-top:14px">${acts.join('')}</div>` : ''}</div>
@@ -4115,23 +4201,13 @@ function dibujarST(){
     ${x.estado === 'devuelto' ? `<div class="note bad">${IC.warn}<div>Devuelto sin reparar el ${fDate(x.fechaEntrega)}: ${esc(x.motivoDevolucion || '')}</div></div>` : ''}
     ${avisos.length ? `<div class="note warn">${IC.warn}<div>${avisos.join('<br>')}</div></div>` : ''}
     <div class="card pad"><h3 style="margin-bottom:10px">Ingreso</h3>
-      <div class="grid3" style="gap:10px">
-        <label class="f">Fecha de ingreso<input class="in" type="date" value="${esc(x.fechaIngreso || '')}" ${final ? 'disabled' : ''} onchange="stCampo('fechaIngreso',this.value)"></label>
-        <label class="f">Fabricante<select class="in" ${final ? 'disabled' : ''} onchange="stCampo('fabricante',this.value)">${Object.entries(ST_FAB).map(([k,n]) => `<option value="${k}" ${x.fabricante===k?'selected':''}>${n}</option>`).join('')}</select></label>
-        <label class="f">¿En garantía?<select class="in" ${final ? 'disabled' : ''} onchange="stCampo('garantia',this.value)">${Object.entries(ST_GARV).map(([k,n]) => `<option value="${k}" ${x.garantia===k?'selected':''}>${n}</option>`).join('')}</select></label></div>
-      <label class="f" style="margin-top:10px">Qué case trae<input class="in" value="${esc(x.caseDesc || '')}" ${final ? 'disabled' : ''} onchange="stCampo('caseDesc',this.value.trim())"></label>
-      <label class="f" style="margin-top:10px">Falla o pedido del cliente<textarea class="in" rows="2" ${final ? 'disabled' : ''} onchange="stCampo('falla',this.value.trim())">${esc(x.falla || '')}</textarea></label>
-      <label class="f" style="margin-top:10px">Qué dejó con el case<input class="in" value="${esc(x.accesorios || '')}" ${final ? 'disabled' : ''} onchange="stCampo('accesorios',this.value.trim())"></label>
-      <div style="margin-top:12px"><div class="small" style="font-weight:600;margin-bottom:6px">Fotos al ingresar (${(x.fotos || []).length}/4)</div>
+      <div class="grid2" style="gap:10px"><label class="f">Fecha de ingreso<input class="in" type="date" value="${esc(x.fechaIngreso || '')}" ${final ? 'disabled' : ''} onchange="stCampo('fechaIngreso',this.value)"></label>
+        <div class="small" style="align-self:end">${C.length} case${C.length > 1 ? 's' : ''} en este ingreso</div></div>
+      <div style="margin-top:12px"><div class="small" style="font-weight:600;margin-bottom:6px">Fotos al ingresar (${(x.fotos || []).length}/${ST_FOTOS_MAX})</div>
         <div class="row" style="gap:8px;flex-wrap:wrap">${(x.fotos || []).map((f, i) => `<div style="position:relative"><img src="${f}" alt="Foto ${i + 1}" style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" onclick="stVerFoto(${i})">${final ? '' : `<button class="x" style="position:absolute;top:2px;right:4px;background:#fff;border-radius:50%" onclick="stQuitarFoto(${i})" aria-label="Quitar foto">×</button>`}</div>`).join('')}
-          ${!final && (x.fotos || []).length < 4 ? `<button class="btn sm" style="height:110px;width:110px" onclick="stSubirFoto()">+ Foto</button>` : ''}</div></div></div>
-    ${stOrigenHTML(x)}
-    ${x.estado !== 'ingresado' ? stDiagHTML(x, editable) : ''}
-    ${pres ? `<div class="card pad"><div class="row" style="justify-content:space-between"><div><h3>Presupuesto de reparación</h3><div class="small muted">${esc(pres.numero)} · ${pres.precioFinal ? gs(pres.precioFinal) : 'sin importe'}</div></div>
-      <div class="row">${estTag(pres.estado, pres.aprobado)}<button class="btn sm" onclick="cerrarST();go('presupuestos');openDetail('${esc(pres.id)}')">Abrir</button></div></div>
-      ${pres.estado === 'perdido' && x.estado === 'esperando_aprobacion' ? `<div class="small" style="margin-top:8px;color:var(--bad)">El cliente no aprobó. Podés hacer un presupuesto nuevo o devolver el case sin reparar.</div>` : ''}</div>` : ''}
-    ${ots.length ? `<div class="card"><div class="pad" style="padding:12px 16px;border-bottom:1px solid var(--line)"><h3>En la fábrica</h3></div><table class="t" style="font-size:13.5px"><tbody>
-      ${ots.map(o => `<tr class="click" onclick="cerrarST();go('ot');abrirOT('${esc(o.id)}')"><td><b>${esc(o.id)}</b>${o.sinCargo ? ' <span class="small muted">sin cargo</span>' : ''}</td><td>${esc(o.descripcion || '')}</td><td>${otTag(o.estado)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+          ${!final && (x.fotos || []).length < ST_FOTOS_MAX ? `<button class="btn sm" style="height:110px;width:110px" onclick="stSubirFoto()">+ Foto</button>` : ''}</div></div></div>
+    ${C.map((c, i) => stCaseCardHTML(x, c, i, C.length)).join('')}
+    ${['ingresado','diagnostico'].includes(x.estado) ? `<div><button class="btn sm" onclick="stAgregarCase()">+ Agregar otro case a este ingreso</button></div>` : ''}
     <div class="card pad"><h3 style="margin-bottom:12px">Historial</h3><ul class="tl">${[...(x.historial || [])].reverse().map(h => `<li><time>${fDT(h.fecha)} · ${esc(nm(h.por))}</time>${esc(h.texto)}</li>`).join('')}</ul></div>
     ${S.esAdmin ? `<div>${BTN_DEL(`eliminarST('${esc(x.id)}')`, 'Eliminar ingreso')}</div>` : ''}
   </div>`;
@@ -4142,56 +4218,71 @@ function dibujarST(){
 }
 async function stCampo(k, v){ const x = stActual(); if (!x) return; await patchST(x.id, {[k]:v}); }
 async function stEstado(k, texto){ const x = stActual(); if (!x) return; await patchST(x.id, {estado:k}, texto || `→ ${STE[k].n}`); }
-async function stDiag(k, v){ const x = stActual(); if (!x) return; await patchST(x.id, {diagnostico:{...(x.diagnostico || {lineas:[]}), [k]:v}}); }
+async function stCaseCampo(i, k, v){ const x = stActual(); if (!x) return; await stPatchCases(x, C => { C[i][k] = v; }); }
+async function stQuitarCase(i){ const x = stActual(); if (!x) return; const c = stCases(x)[i];
+  if (!(await dialog('Quitar case', `¿Quitar <b>${esc(c.desc || 'este case')}</b> del ingreso ${esc(x.id)}?`, 'Quitar'))) return;
+  await stPatchCases(x, C => C.splice(i, 1), `Case quitado: ${c.desc || ''}`); }
+async function stDiag(i, k, v){ const x = stActual(); if (!x) return; await stPatchCases(x, C => { C[i].diagnostico = {...(C[i].diagnostico || stDiagVacio()), [k]:v}; }); }
 const stLineaDe = m => ({materialId:m.id, nombre:m.nombre, unidad:m.unidad || '', precio:+m.precio || 0, cant:1});
-async function stAddLinea(rol){ const x = stActual(); if (!x) return; const m = rol ? matByRol(rol) : S.materiales[0]; if (!m) { toast('No hay materiales cargados en Configuración'); return; }
-  const D = clone(x.diagnostico || {lineas:[]}); D.lineas = [...(D.lineas || []), stLineaDe(m)]; await patchST(x.id, {diagnostico:D}); }
-async function stLineaMat(j, id){ const x = stActual(); const m = matById(id); if (!x || !m) return; const D = clone(x.diagnostico); D.lineas[j] = {...stLineaDe(m), cant:D.lineas[j].cant}; await patchST(x.id, {diagnostico:D}); }
-async function stLineaCant(j, v){ const x = stActual(); if (!x) return; const D = clone(x.diagnostico); D.lineas[j].cant = Math.max(0, pf(v)); await patchST(x.id, {diagnostico:D}); }
-async function stQuitarLinea(j){ const x = stActual(); if (!x) return; const D = clone(x.diagnostico); D.lineas.splice(j, 1); await patchST(x.id, {diagnostico:D}); }
+async function stAddLinea(i, rol){ const x = stActual(); if (!x) return; const m = rol ? matByRol(rol) : S.materiales[0]; if (!m) { toast('No hay materiales cargados en Configuración'); return; }
+  await stPatchCases(x, C => { const D = C[i].diagnostico || (C[i].diagnostico = stDiagVacio()); D.lineas = [...(D.lineas || []), stLineaDe(m)]; }); }
+async function stLineaMat(i, j, id){ const x = stActual(); const m = matById(id); if (!x || !m) return; await stPatchCases(x, C => { const L = C[i].diagnostico.lineas; L[j] = {...stLineaDe(m), cant:L[j].cant}; }); }
+async function stLineaCant(i, j, v){ const x = stActual(); if (!x) return; await stPatchCases(x, C => { C[i].diagnostico.lineas[j].cant = Math.max(0, pf(v)); }); }
+async function stQuitarLinea(i, j){ const x = stActual(); if (!x) return; await stPatchCases(x, C => { C[i].diagnostico.lineas.splice(j, 1); }); }
 function stSubirFoto(){ const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
   inp.onchange = async () => { const f = inp.files && inp.files[0]; const x = stActual(); if (!f || !x) return;
-    try { const img = await achicarImagen(f, 900, 0.6); await patchST(x.id, {fotos:[...(x.fotos || []), img].slice(0, 4)}, 'Foto agregada'); } catch(e) { toast(e.message); } };
+    try { const img = await achicarImagen(f, 900, 0.6); await patchST(x.id, {fotos:[...(x.fotos || []), img].slice(0, ST_FOTOS_MAX)}, 'Foto agregada'); } catch(e) { toast(e.message); } };
   inp.click(); }
 async function stQuitarFoto(i){ const x = stActual(); if (!x) return; if (!(await dialog('Quitar foto', '¿Quitar esta foto del ingreso?', 'Quitar'))) return; const F = (x.fotos || []).slice(); F.splice(i, 1); await patchST(x.id, {fotos:F}, 'Foto quitada'); }
 function stVerFoto(i){ const x = stActual(); if (!x || !(x.fotos || [])[i]) return; dialog(`${x.id} · foto ${i + 1}`, `<img src="${x.fotos[i]}" alt="" style="width:100%;border-radius:8px">`, 'Cerrar'); }
 
 function stNotaEditor(d){
-  const x = (S.servicios || []).find(y => y.id === d.servicioId) || {}; const R = stReglas();
-  return `<div class="note info" style="margin-bottom:14px">${IC.info}<div><b>Presupuesto de reparación · ${esc(d.servicioId)}</b>${x.caseDesc ? ' · ' + esc(x.caseDesc) : ''}.
+  const x = (S.servicios || []).find(y => y.id === d.servicioId) || {}; const R = stReglas(); const C = x.id ? stCases(x) : [];
+  const nItems = (d.items || []).filter(it => it.stCase != null).length;
+  return `<div class="note info" style="margin-bottom:14px">${IC.info}<div><b>Presupuesto de reparación · ${esc(d.servicioId)}</b>${nItems > 1 ? ` · ${nItems} cases, un renglón por case` : x.id ? ' · ' + esc(stResumen(x)) : ''}.
     Margen sugerido: <b>${esc(stMargen())}%</b> (${R.margen !== '' && R.margen != null ? 'regla de servicio técnico' : 'margen objetivo; la regla de reparación está pendiente de definir'}).
-    ${x.garantia === 'si' ? '<br>El case figura <b>en garantía</b>: revisá si corresponde cobrar.' : ''}${x.fabricante === 'otro' ? '<br>Case de otro fabricante.' : ''}</div></div>`;
+    ${C.some(c => c.garantia === 'si') ? '<br>Hay cases <b>en garantía</b>: revisá si corresponde cobrar.' : ''}${C.some(c => c.fabricante === 'otro') ? '<br>Hay cases de otro fabricante.' : ''}</div></div>`;
 }
 async function presupuestoReparacion(){
-  const x = stActual(); if (!x) return; const D = x.diagnostico || {};
-  if (!(D.lineas || []).length && !(+D.horas)) { toast('Cargá en el diagnóstico los repuestos o las horas de trabajo'); return; }
-  const pres = x.presupuestoId && S.presupuestos.find(p => p.id === x.presupuestoId);
-  if (pres && pres.estado !== 'perdido') { cerrarST(); go('presupuestos'); openDetail(pres.id); return; }
+  const x = stActual(); if (!x) return; const C = stCases(x);
+  const pend = C.map((c, i) => ({c, i})).filter(o => stPendiente(o.c));
+  if (!pend.length) { const p = stPresDe(x.presupuestoId); if (p) { cerrarST(); go('presupuestos'); openDetail(p.id); } return; }
+  const con = pend.filter(o => stTieneDiag(o.c)), sin = pend.filter(o => !stTieneDiag(o.c));
+  if (!con.length) { toast(C.length > 1 ? 'Cargá el diagnóstico (repuestos u horas) de al menos un case' : 'Cargá en el diagnóstico los repuestos o las horas de trabajo'); return; }
+  if (sin.length && !(await dialog('Cases sin diagnóstico', `${sin.map(o => `<b>${esc(o.c.desc || 'Case ' + (o.i + 1))}</b>`).join(', ')} todavía no tiene${sin.length > 1 ? 'n' : ''} diagnóstico y queda${sin.length > 1 ? 'n' : ''} fuera del presupuesto. ¿Seguir con los demás?`, 'Seguir'))) return;
   S.editId = null; newDraft();
   S.draft.cliente = {nombre:'', telefono:'', empresa:'', email:'', tipoDoc:'ruc', documento:'', razonSocial:'', ...clone(x.cliente || {})};
   S.draft.servicioId = x.id; S.draft.margen = stMargen(); delete S.draft._margenDef;
-  const orig = x.presOrigen ? S.presupuestos.find(p => p.id === x.presOrigen) : null;
-  S.draft.items = [{id:uid(), tipo:'reparacion', codigo:'Reparación', nombre:`Reparación de ${x.caseDesc || 'case'}`, medidas:'', cantidad:1, horas:+D.horas || 0,
-    funcion:[x.falla, D.obs].filter(Boolean).join('. '),
-    lineas:(D.lineas || []).map(l => { const m = matById(l.materialId) || {}; return {materialId:l.materialId, nombre:m.nombre || l.nombre, unidad:m.unidad || l.unidad || '', precio:+m.precio || +l.precio || 0, cant:+l.cant || 0}; })}];
-  S.draft.notas = `Reparación del case ingresado el ${fDate(x.fechaIngreso)} (${x.id})${orig ? `, fabricado por LFL (${orig.numero})` : ''}.`;
+  S.draft.items = con.map(({c, i}) => { const D = c.diagnostico || {}; return {id:uid(), tipo:'reparacion', stCase:i, codigo:'Reparación', nombre:`Reparación de ${c.desc || 'case'}`, medidas:'', cantidad:1, horas:+D.horas || 0,
+    funcion:[c.falla, D.obs].filter(Boolean).join('. '),
+    lineas:(D.lineas || []).map(l => { const m = matById(l.materialId) || {}; return {materialId:l.materialId, nombre:m.nombre || l.nombre, unidad:m.unidad || l.unidad || '', precio:+m.precio || +l.precio || 0, cant:+l.cant || 0}; })}; });
+  const origs = [...new Set(con.map(o => o.c.presOrigen).filter(Boolean))].map(id => (stPresDe(id) || {}).numero).filter(Boolean);
+  S.draft.notas = `Reparación de ${con.length > 1 ? con.length + ' cases ingresados' : 'case ingresado'} el ${fDate(x.fechaIngreso)} (${x.id})${origs.length ? `, fabricado${con.length > 1 ? 's' : ''} por LFL (${origs.join(', ')})` : ''}.`;
   cerrarST(); go('nuevo');
 }
 async function repararSinCargo(){
-  const x = stActual(); if (!x) return; const D = x.diagnostico || {};
-  if (!(await dialog('Reparar sin cargo (garantía)', `Se genera una OT de reparación sin presupuesto ni factura, con los repuestos y horas del diagnóstico. El costo queda registrado en la OT.${stReglas().garantia === 'caso' ? `<div class="note warn" style="margin-top:10px">${IC.warn}<div>La regla de garantía todavía no está definida: confirmá con un socio antes de seguir.</div></div>` : ''}`, 'Generar OT sin cargo'))) return;
-  const Pp = P(); const desp = 1 + (+Pp.desperdicioPct || 0) / 100; const horasEst = +D.horas || 0;
+  const x = stActual(); if (!x) return; const C = stCases(x);
+  const lista = C.map((c, i) => ({c, i})).filter(o => stPendiente(o.c) && o.c.garantia === 'si');
+  if (!lista.length) return;
+  if (!(await dialog('Reparar sin cargo (garantía)', `Se genera${lista.length > 1 ? 'n' : ''} ${lista.length > 1 ? lista.length + ' OT' : 'una OT'} de reparación sin presupuesto ni factura${C.length > 1 ? ` para: ${lista.map(o => '<b>' + esc(o.c.desc || 'Case ' + (o.i + 1)) + '</b>').join(', ')}` : ''}, con los repuestos y horas del diagnóstico. El costo queda registrado en la OT.${stReglas().garantia === 'caso' ? `<div class="note warn" style="margin-top:10px">${IC.warn}<div>La regla de garantía todavía no está definida: confirmá con un socio antes de seguir.</div></div>` : ''}`, 'Generar sin cargo'))) return;
+  const Pp = P(); const desp = 1 + (+Pp.desperdicioPct || 0) / 100;
   const gh = (+Pp.horasProductivasMes || 0) ? (+Pp.gastosMensuales || 0) / +Pp.horasProductivasMes : 0;
-  const matEst = (D.lineas || []).reduce((s,l) => s + (+l.precio || 0) * (+l.cant || 0), 0) * desp;
-  let id; try { id = await siguienteOT(); } catch(e) { return; }
-  try { await put('ots', id, {numero:id, tipo:'reparacion', servicioId:x.id, sinCargo:true, presupuestoId:null, presNum:'', renglon:1, clienteId:(x.cliente || {}).clienteId || null, cliente:(x.cliente || {}).nombre || '',
-      productoId:null, codigo:'Reparación', descripcion:`Reparación de ${x.caseDesc || 'case'} (garantía)`, cantidad:1, espec:null, diseno:null,
-      materiales:(D.lineas || []).filter(l => l.materialId).map(l => ({materialId:l.materialId, requerido:Math.round((+l.cant || 0) * desp * 100) / 100})),
-      etapas:ETAPAS_REPARACION.map(e => ({n:e.n, horasEst:Math.round(horasEst * e.p) / 100, horasReales:0, hecha:false})), horasEst, estado:'planificada', prioridad:2, fechaPrometida:'',
-      costoEst:{mat:Math.round(matEst), mo:Math.round(horasEst * (+Pp.tarifaHora || 0)), gf:Math.round(horasEst * gh)}, precio:0, margenCotizado:null,
-      calidad:null, historial:[{fecha:now(), por:S.me, texto:`Generada sin cargo (garantía) desde ${x.id}`}], creado:now(), creadoPor:S.me});
-    await patchST(x.id, {otIds:[...(x.otIds || []), id], estado:'en_reparacion'}, `Garantía sin cargo: ${id} a la fábrica`); toast(`${id} generada`); } catch(e) { toast(e.message || 'No se pudo generar la OT'); }
+  const nuevos = [];
+  for (const {c, i} of lista) { const D = c.diagnostico || {}; const horasEst = +D.horas || 0;
+    const matEst = (D.lineas || []).reduce((s,l) => s + (+l.precio || 0) * (+l.cant || 0), 0) * desp;
+    let id; try { id = await siguienteOT(); } catch(e) { break; }
+    try { await put('ots', id, {numero:id, tipo:'reparacion', servicioId:x.id, stCase:i, sinCargo:true, presupuestoId:null, presNum:'', renglon:1, clienteId:(x.cliente || {}).clienteId || null, cliente:(x.cliente || {}).nombre || '',
+        productoId:null, codigo:'Reparación', descripcion:`Reparación de ${c.desc || 'case'} (garantía)`, cantidad:1, espec:null, diseno:null,
+        materiales:(D.lineas || []).filter(l => l.materialId).map(l => ({materialId:l.materialId, requerido:Math.round((+l.cant || 0) * desp * 100) / 100})),
+        etapas:ETAPAS_REPARACION.map(e => ({n:e.n, horasEst:Math.round(horasEst * e.p) / 100, horasReales:0, hecha:false})), horasEst, estado:'planificada', prioridad:2, fechaPrometida:'',
+        costoEst:{mat:Math.round(matEst), mo:Math.round(horasEst * (+Pp.tarifaHora || 0)), gf:Math.round(horasEst * gh)}, precio:0, margenCotizado:null,
+        calidad:null, historial:[{fecha:now(), por:S.me, texto:`Generada sin cargo (garantía) desde ${x.id}`}], creado:now(), creadoPor:S.me}); nuevos.push({id, i}); } catch(e) { toast(e.message || 'No se pudo generar la OT'); break; } }
+  if (!nuevos.length) return;
+  const x2 = stActual() || x;
+  await stPatchCases(x2, C2 => nuevos.forEach(n => { C2[n.i].otId = n.id; }), `Garantía sin cargo: ${nuevos.map(n => n.id).join(', ')} a la fábrica`, {otIds:[...(x2.otIds || []), ...nuevos.map(n => n.id)]});
+  await stRecalc(x.id, 'OT sin cargo generadas'); toast(`${nuevos.map(n => n.id).join(', ')} generada${nuevos.length > 1 ? 's' : ''}`);
 }
+
 async function entregarST(){ const x = stActual(); if (!x) return;
   const f = await dialog('Entregar al cliente', `<label class="f" style="max-width:200px">Fecha<input class="in" type="date" id="se-f" value="${hoyISO()}"></label>`, 'Registrar entrega', () => $('#se-f').value || hoyISO());
   if (!f) return; await patchST(x.id, {estado:'entregado', fechaEntrega:f}, 'Entregado al cliente'); }
@@ -4204,16 +4295,23 @@ async function eliminarST(id){ const x = (S.servicios || []).find(y => y.id === 
   if (await eliminarRegistros(`Eliminar ${id}`, {col:'servicios', id, txt:`${id} · ${x.caseDesc || ''}`}, [], 'El presupuesto y las OT vinculadas no se borran.')) cerrarST(); }
 
 /* ---------- comprobante de ingreso al servicio técnico (PDF para imprimir o mandar por WhatsApp) ---------- */
+
+/* ---------- comprobante de ingreso al servicio técnico (PDF para imprimir o mandar por WhatsApp) ---------- */
 async function pdfIngresoST(id, api){
   const x = (S.servicios || []).find(y => y.id === id); if (!x) return;
   let doc; try { doc = await nuevoPDF(); } catch(e) { return; }
-  const E = empresa(), cli = x.cliente || {}, W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
-  const orig = x.presOrigen ? S.presupuestos.find(p => p.id === x.presOrigen) : null;
+  const E = empresa(), cli = x.cliente || {}, C = stCases(x), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   let y = pdfCabecera(doc, 'INGRESO A SERVICIO TÉCNICO', x.id, 'Fecha de ingreso: ' + fPdf(x.fechaIngreso || x.creado));
   const y1 = pdfBloque(doc, 16, y, 100, 'Cliente', [cli.razonSocial || cli.nombre || '—', cli.razonSocial && cli.nombre && cli.razonSocial !== cli.nombre ? cli.nombre : '', cli.empresa && cli.empresa !== cli.razonSocial ? cli.empresa : '',
     cli.documento ? `${cli.tipoDoc === 'ci' ? 'C.I.' : 'RUC'} ${cli.documento}` : '', [cli.telefono ? '+' + String(cli.telefono).replace(/\D/g, '') : '', cli.email].filter(Boolean).join(' · ')]);
-  const y2 = pdfBloque(doc, 128, y, 66, 'Case', [x.caseDesc || '—', 'Fabricante: ' + (ST_FAB[x.fabricante] || '—'), orig ? 'Presupuesto original: ' + orig.numero : '', 'Garantía: ' + ({si:'el cliente indica que está en garantía (a confirmar)', no:'no', revisar:'a revisar'}[x.garantia] || 'a revisar')], true);
-  y = Math.max(y1, y2) + 4;
+  const y2 = pdfBloque(doc, 128, y, 66, 'Ingreso', [`${C.length} case${C.length > 1 ? 's' : ''}`, 'Fecha: ' + fPdf(x.fechaIngreso || x.creado)]);
+  y = Math.max(y1, y2) + 2;
+  const GAR = {si:'Según el cliente, sí (a confirmar)', no:'No', revisar:'A revisar'};
+  tablaPdf(doc, {startY:y, head:[['#', 'Case', 'Origen', 'Falla o pedido del cliente', 'Qué deja']],
+    body:C.map((c, i) => { const p = c.presOrigen ? S.presupuestos.find(q => q.id === c.presOrigen) : null;
+      return [String(i + 1), c.desc || '—', [ST_FAB[c.fabricante] || '—', p ? 'Presup. ' + p.numero : '', 'Garantía: ' + (GAR[c.garantia] || 'A revisar')].filter(Boolean).join('\n'), c.falla || '', c.accesorios || '—']; }),
+    columnStyles:{0:{cellWidth:8, halign:'center'}, 1:{cellWidth:44}, 2:{cellWidth:40}, 4:{cellWidth:30}}});
+  y = doc.lastAutoTable.finalY + 8;
   const seccion = (titulo, texto, lineasVacias) => {
     if (y > H - 40) { doc.addPage(); y = 24; }
     doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...GRIS); doc.text(titulo.toUpperCase(), 16, y); y += 5;
@@ -4221,32 +4319,30 @@ async function pdfIngresoST(id, api){
     if (texto) doc.splitTextToSize(String(texto), W - 32).forEach(s => { doc.text(s, 16, y); y += 4.6; });
     doc.setDrawColor(200); doc.setLineWidth(0.2); for (let i = 0; i < (lineasVacias || 0); i++) { y += 3; doc.line(16, y, W - 16, y); y += 4; }
     y += 4; };
-  seccion('Falla o pedido del cliente', x.falla || '', x.falla ? 0 : 2);
-  seccion('Qué deja con el case', x.accesorios || 'Nada declarado.', 0);
-  seccion('Estado del case al ingresar (golpes, faltantes, observaciones)', '', 2);
-  const fotos = (x.fotos || []).slice(0, 4);
+  seccion(`Estado ${C.length > 1 ? 'de los cases' : 'del case'} al ingresar (golpes, faltantes, observaciones)`, '', 2);
+  const fotos = (x.fotos || []).slice(0, ST_FOTOS_MAX);
   if (fotos.length) {
-    if (y > H - 75) { doc.addPage(); y = 24; }
+    const lado = (W - 32 - 6 * 3) / 4, filas = Math.ceil(fotos.length / 4);
+    if (y > H - 30 - filas * (lado + 6)) { doc.addPage(); y = 24; }
     doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...GRIS); doc.text('FOTOS AL INGRESAR', 16, y); y += 3;
-    const lado = (W - 32 - 6 * 3) / 4;
     for (let i = 0; i < fotos.length; i++) { const m = await medidasImg(fotos[i]); const r = m && m.w && m.h ? m.w / m.h : 1;
-      const w = r >= 1 ? lado : lado * r, h = r >= 1 ? lado / r : lado;
-      try { doc.addImage(fotos[i], 'JPEG', 16 + i * (lado + 6) + (lado - w) / 2, y + (lado - h) / 2, w, h); } catch(e) {} }
-    y += lado + 8;
+      const w = r >= 1 ? lado : lado * r, h = r >= 1 ? lado / r : lado, col = i % 4, fila = Math.floor(i / 4);
+      try { doc.addImage(fotos[i], 'JPEG', 16 + col * (lado + 6) + (lado - w) / 2, y + fila * (lado + 6) + (lado - h) / 2, w, h); } catch(e) {} }
+    y += filas * (lado + 6) + 4;
   }
   const cond = String(stReglas().condiciones || '').trim();
   if (cond) seccion('Condiciones', cond, 0);
   if (y > H - 40) { doc.addPage(); y = 24; }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...TINTA);
   const contacto = [E.tel ? 'WhatsApp ' + E.tel : '', E.email || 'comercial@lflhardcase.com.py'].filter(Boolean).join(' · ');
-  doc.splitTextToSize(`Para consultas sobre este case, citá el número ${x.id}. ${contacto}.`, W - 32).forEach(s => { doc.text(s, 16, y); y += 4.6; });
+  doc.splitTextToSize(`Para consultas sobre ${C.length > 1 ? 'estos cases' : 'este case'}, citá el número ${x.id}. ${contacto}.`, W - 32).forEach(s => { doc.text(s, 16, y); y += 4.6; });
   y += 6;
-  pdfFirmas(doc, y, ['Recibió (LFL)', 'Entregó el case (cliente)']);
+  pdfFirmas(doc, y, ['Recibió (LFL)', `Entregó ${C.length > 1 ? 'los cases' : 'el case'} (cliente)`]);
   pdfPie(doc, `Comprobante de ingreso al servicio técnico de ${E.nombre}.`);
   const nombre = `Ingreso_servicio_tecnico_${x.id}.pdf`;
-  if (api) return waEnviarPDF(doc, nombre, {tel:cli.telefono, nombre:cli.nombre, descripcion:'el comprobante de ingreso de tu case', leyenda:`Te enviamos el comprobante de ingreso de tu case (${x.id}).`, ref:x.id, clienteId:cli.clienteId});
+  if (api) return waEnviarPDF(doc, nombre, {tel:cli.telefono, nombre:cli.nombre, descripcion:`el comprobante de ingreso de ${C.length > 1 ? 'tus cases' : 'tu case'}`, leyenda:`Te enviamos el comprobante de ingreso de ${C.length > 1 ? 'tus cases' : 'tu case'} (${x.id}).`, ref:x.id, clienteId:cli.clienteId});
   await entregarPDF(doc, nombre, `Comprobante de ingreso ${x.id}`);
-  await patchST(x.id, {}, api ? 'Comprobante de ingreso enviado por WhatsApp' : 'Comprobante de ingreso generado');
+  await patchST(x.id, {}, 'Comprobante de ingreso generado');
 }
 
 /* ---------- ÓRDENES DE TRABAJO ---------- */
@@ -4293,7 +4389,7 @@ async function generarOTs(p, fechaPrometida){
     const horasEst = (+it.horas || 0) * q; const id = await siguienteOT();
     const etapas = (repara ? ETAPAS_REPARACION : [...(medida ? [{n:'Diseño y plano', p:0}] : []), ...R.etapas]).map(e => ({n:e.n, horasEst: Math.round(horasEst * (+e.p || 0)) / 100, horasReales:0, hecha:false}));
     const matEst = (it.lineas || []).reduce((s,l) => s + (+l.precio || 0) * (+l.cant || 0), 0) * q * desp;
-    await put('ots', id, {numero:id, tipo: repara ? 'reparacion' : medida ? 'a_medida' : 'estandar', ...(repara && p.servicioId ? {servicioId:p.servicioId} : {}), presupuestoId:p.id, presNum:p.numero, renglon:i + 1, clienteId:(p.cliente || {}).clienteId || null, cliente:(p.cliente || {}).nombre || '',
+    await put('ots', id, {numero:id, tipo: repara ? 'reparacion' : medida ? 'a_medida' : 'estandar', ...(repara && p.servicioId ? {servicioId:p.servicioId, ...(it.stCase != null ? {stCase:it.stCase} : {})} : {}), presupuestoId:p.id, presNum:p.numero, renglon:i + 1, clienteId:(p.cliente || {}).clienteId || null, cliente:(p.cliente || {}).nombre || '',
       productoId: it.productoId || null, codigo:it.codigo, descripcion: it.nombre + (it.medidas ? ` (${it.medidas})` : ''), cantidad:q,
       espec: medida ? {...(it.espec || {}), l:+(it.dims || {}).l || 0, a:+(it.dims || {}).a || 0, h:+(it.dims || {}).h || 0} : null,
       diseno: it.diseno && it.diseno.modo === 'imagen' && it.diseno.img ? {modo:'imagen', img:it.diseno.img} : it.diseno && it.diseno.modo === 'ninguno' ? null : medida ? {modo:'auto'} : null,
