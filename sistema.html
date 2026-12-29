@@ -3908,7 +3908,7 @@ const stTag = k => { const e = STE[k] || STE.ingresado; return `<span class="tag
 const stActual = () => (S.servicios || []).find(x => x.id === S.stId);
 const stDias = x => Math.max(0, Math.round((Date.now() - Date.parse(String(x.fechaIngreso || x.creado).slice(0, 10) + 'T12:00:00')) / 864e5));
 // Reglas pendientes de definir con Leo y Limber (config/servtec). Sin cargar = comportamiento neutro.
-const ST_REGLAS_DEF = {margen:'', garantia:'caso', otros:'sin_definir'};
+const ST_REGLAS_DEF = {margen:'', garantia:'caso', otros:'sin_definir', condiciones:''};
 const stReglas = () => ({...ST_REGLAS_DEF, ...(S.servtec || {})});
 const stMargen = () => { const m = stReglas().margen; return m !== '' && m != null && !isNaN(+m) ? +m : (P().margenObjetivo ?? 60); };
 const ST_GAR = {caso:'Se decide en cada ingreso', sin_cargo:'Sin cargo: pasa a la fábrica sin presupuesto', cotiza:'Se cotiza igual que una reparación común'};
@@ -3965,12 +3965,14 @@ function stReglasHTML(){
         <select class="in" id="stR-g" ${ro ? 'disabled' : ''}>${Object.entries(ST_GAR).map(([k,n]) => `<option value="${k}" ${R.garantia===k?'selected':''}>${n}</option>`).join('')}</select></label>
       <label class="f">Cases de otros fabricantes<span class="h">Si se elige "No se reciben", el ingreso avisa antes de guardar.</span>
         <select class="in" id="stR-o" ${ro ? 'disabled' : ''}>${Object.entries(ST_OTROS).map(([k,n]) => `<option value="${k}" ${R.otros===k?'selected':''}>${n}</option>`).join('')}</select></label></div>
+    <label class="f" style="margin-top:12px">Condiciones del comprobante de ingreso<span class="h">Texto que sale en el comprobante que firma el cliente: por ejemplo, el plazo para retirar el case o qué pasa si no aprueba el presupuesto. Vacío = el comprobante sale sin condiciones.</span>
+      <textarea class="in" id="stR-c" rows="3" ${ro ? 'disabled' : ''}>${esc(R.condiciones || '')}</textarea></label>
     ${ro ? '<div class="small muted" style="margin-top:8px">Solo un socio puede cambiarlas.</div>' : `<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sm dark" onclick="guardarReglasST()">Guardar reglas</button></div>`}</details>`;
 }
 async function guardarReglasST(){
   const m = String($('#stR-m').value).trim();
   if (m !== '' && (+m < 0 || +m >= 95)) { toast('El margen debe estar entre 0 y 95%'); return; }
-  try { await put('config', 'servtec', {margen: m === '' ? '' : +m, garantia:$('#stR-g').value, otros:$('#stR-o').value, actualizado:now(), actualizadoPor:S.me}); toast('Reglas de servicio técnico guardadas'); } catch(e) {}
+  try { await put('config', 'servtec', {margen: m === '' ? '' : +m, garantia:$('#stR-g').value, otros:$('#stR-o').value, condiciones:$('#stR-c').value.trim(), actualizado:now(), actualizadoPor:S.me}); toast('Reglas de servicio técnico guardadas'); } catch(e) {}
 }
 
 async function nuevoIngresoST(){
@@ -4014,6 +4016,7 @@ async function nuevoIngresoST(){
     fotos:[], estado:'ingresado', diagnostico:{lineas:[], horas:'', obs:''}, presupuestoId:null, otIds:[],
     historial:[{fecha:now(), por:S.me, texto:`Ingreso registrado${r.pres ? ' · case de ' + r.pres.numero + (r.reng != null ? ', renglón ' + (r.reng + 1) : '') : ''}`}], creado:now(), creadoPor:S.me}); } catch(e) { return; }
   toast(`${id} registrado`); abrirST(id);
+  if (await dialog('Comprobante de ingreso', `<p style="margin-top:0">${esc(id)} quedó registrado. ¿Generar el comprobante de ingreso para imprimir o mandar al cliente?</p>`, 'Generar comprobante')) pdfIngresoST(id);
 }
 
 // --- autocompletado del ingreso: cliente agendado → contacto y sus cases de LFL; presupuesto → cliente y case
@@ -4095,6 +4098,8 @@ function dibujarST(){
   if (x.estado === 'esperando_aprobacion' && pres && pres.estado === 'perdido') acts.push(`<button class="btn pri" onclick="presupuestoReparacion()">Nuevo presupuesto</button>`);
   if (x.estado === 'listo') { const pend = ots.find(o => o.estado === 'terminada');
     acts.push(pend ? `<button class="btn pri" onclick="cerrarST();abrirOT('${esc(pend.id)}')">Entregar al cliente (${esc(pend.id)})</button>` : `<button class="btn pri" onclick="entregarST()">Entregar al cliente</button>`); }
+  acts.push(`<button class="btn" onclick="pdfIngresoST('${esc(x.id)}')">Comprobante de ingreso</button>`);
+  if (waActivo()) acts.push(`<button class="btn" onclick="pdfIngresoST('${esc(x.id)}',true)">Comprobante por WhatsApp</button>`);
   if (!final && !['en_reparacion','listo'].includes(x.estado)) acts.push(`<button class="btn bad" onclick="devolverST()">Devolver sin reparar</button>`);
   const ix = ST_PASOS.indexOf(x.estado); const cli = x.cliente || {}; const tel = String(cli.telefono || '').replace(/\D/g, '');
   const avisos = [];
@@ -4197,6 +4202,52 @@ async function devolverST(){ const x = stActual(); if (!x) return;
   if (!r) return; await patchST(x.id, {estado:'devuelto', motivoDevolucion:r.m, fechaEntrega:r.f}, `Devuelto sin reparar: ${r.m}`); }
 async function eliminarST(id){ const x = (S.servicios || []).find(y => y.id === id); if (!x) return;
   if (await eliminarRegistros(`Eliminar ${id}`, {col:'servicios', id, txt:`${id} · ${x.caseDesc || ''}`}, [], 'El presupuesto y las OT vinculadas no se borran.')) cerrarST(); }
+
+/* ---------- comprobante de ingreso al servicio técnico (PDF para imprimir o mandar por WhatsApp) ---------- */
+async function pdfIngresoST(id, api){
+  const x = (S.servicios || []).find(y => y.id === id); if (!x) return;
+  let doc; try { doc = await nuevoPDF(); } catch(e) { return; }
+  const E = empresa(), cli = x.cliente || {}, W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const orig = x.presOrigen ? S.presupuestos.find(p => p.id === x.presOrigen) : null;
+  let y = pdfCabecera(doc, 'INGRESO A SERVICIO TÉCNICO', x.id, 'Fecha de ingreso: ' + fPdf(x.fechaIngreso || x.creado));
+  const y1 = pdfBloque(doc, 16, y, 100, 'Cliente', [cli.razonSocial || cli.nombre || '—', cli.razonSocial && cli.nombre && cli.razonSocial !== cli.nombre ? cli.nombre : '', cli.empresa && cli.empresa !== cli.razonSocial ? cli.empresa : '',
+    cli.documento ? `${cli.tipoDoc === 'ci' ? 'C.I.' : 'RUC'} ${cli.documento}` : '', [cli.telefono ? '+' + String(cli.telefono).replace(/\D/g, '') : '', cli.email].filter(Boolean).join(' · ')]);
+  const y2 = pdfBloque(doc, 128, y, 66, 'Case', [x.caseDesc || '—', 'Fabricante: ' + (ST_FAB[x.fabricante] || '—'), orig ? 'Presupuesto original: ' + orig.numero : '', 'Garantía: ' + ({si:'el cliente indica que está en garantía (a confirmar)', no:'no', revisar:'a revisar'}[x.garantia] || 'a revisar')], true);
+  y = Math.max(y1, y2) + 4;
+  const seccion = (titulo, texto, lineasVacias) => {
+    if (y > H - 40) { doc.addPage(); y = 24; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...GRIS); doc.text(titulo.toUpperCase(), 16, y); y += 5;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...TINTA);
+    if (texto) doc.splitTextToSize(String(texto), W - 32).forEach(s => { doc.text(s, 16, y); y += 4.6; });
+    doc.setDrawColor(200); doc.setLineWidth(0.2); for (let i = 0; i < (lineasVacias || 0); i++) { y += 3; doc.line(16, y, W - 16, y); y += 4; }
+    y += 4; };
+  seccion('Falla o pedido del cliente', x.falla || '', x.falla ? 0 : 2);
+  seccion('Qué deja con el case', x.accesorios || 'Nada declarado.', 0);
+  seccion('Estado del case al ingresar (golpes, faltantes, observaciones)', '', 2);
+  const fotos = (x.fotos || []).slice(0, 4);
+  if (fotos.length) {
+    if (y > H - 75) { doc.addPage(); y = 24; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...GRIS); doc.text('FOTOS AL INGRESAR', 16, y); y += 3;
+    const lado = (W - 32 - 6 * 3) / 4;
+    for (let i = 0; i < fotos.length; i++) { const m = await medidasImg(fotos[i]); const r = m && m.w && m.h ? m.w / m.h : 1;
+      const w = r >= 1 ? lado : lado * r, h = r >= 1 ? lado / r : lado;
+      try { doc.addImage(fotos[i], 'JPEG', 16 + i * (lado + 6) + (lado - w) / 2, y + (lado - h) / 2, w, h); } catch(e) {} }
+    y += lado + 8;
+  }
+  const cond = String(stReglas().condiciones || '').trim();
+  if (cond) seccion('Condiciones', cond, 0);
+  if (y > H - 40) { doc.addPage(); y = 24; }
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...TINTA);
+  const contacto = [E.tel ? 'WhatsApp ' + E.tel : '', E.email || 'comercial@lflhardcase.com.py'].filter(Boolean).join(' · ');
+  doc.splitTextToSize(`Para consultas sobre este case, citá el número ${x.id}. ${contacto}.`, W - 32).forEach(s => { doc.text(s, 16, y); y += 4.6; });
+  y += 6;
+  pdfFirmas(doc, y, ['Recibió (LFL)', 'Entregó el case (cliente)']);
+  pdfPie(doc, `Comprobante de ingreso al servicio técnico de ${E.nombre}.`);
+  const nombre = `Ingreso_servicio_tecnico_${x.id}.pdf`;
+  if (api) return waEnviarPDF(doc, nombre, {tel:cli.telefono, nombre:cli.nombre, descripcion:'el comprobante de ingreso de tu case', leyenda:`Te enviamos el comprobante de ingreso de tu case (${x.id}).`, ref:x.id, clienteId:cli.clienteId});
+  await entregarPDF(doc, nombre, `Comprobante de ingreso ${x.id}`);
+  await patchST(x.id, {}, api ? 'Comprobante de ingreso enviado por WhatsApp' : 'Comprobante de ingreso generado');
+}
 
 /* ---------- ÓRDENES DE TRABAJO ---------- */
 const OT_EST = [
