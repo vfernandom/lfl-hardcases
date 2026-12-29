@@ -1078,7 +1078,7 @@ function textoCliente(p, ver){
     `Cliente: ${p.cliente.nombre}${p.cliente.empresa ? ' — ' + p.cliente.empresa : ''}`,
     `Fecha: ${fDate(ver.fecha)} · Validez: ${pr.validezDias ?? '—'} días`, '', ...lin, '',
     (() => { const mon = monVer(ver), f = v => mon ? fmtME(me2(v, ver.tc), mon) : gs(v);
-      return (+pr.ivaPct) ? `Subtotal: ${f(c.precio)}\nIVA ${fmtN(pr.ivaPct,1)}%: ${f(c.iva)}\n*Total: ${f(c.precio + c.iva)}*` : `*Total: ${f(c.precio)}*`; })(),
+      return (+pr.ivaPct) ? `*Total: ${f(c.precio + c.iva)}* (IVA incluido)` : `*Total: ${f(c.precio)}*`; })(), // al cliente: un solo total, sin desglose de IVA
     `Anticipo: ${pr.anticipoPct ?? '—'}% · Entrega: ${pr.plazoEntrega || 'a confirmar'}`,
     ver.notas ? `\nNotas: ${ver.notas}` : ''].join('\n').trim();
 }
@@ -4818,15 +4818,15 @@ async function pdfPresupuesto(id, compartir){
     willDrawCell: d => { if (d.section === 'body' && d.column.index === 1 && d.cell.raw && d.cell.raw._det) { d.cell.styles.textColor = TINTA; } },
     columnStyles:{0:{halign:'center', cellWidth:14}, 2:{halign:'right', cellWidth:32}, 3:{halign:'right', cellWidth:32}}});
   y = doc.lastAutoTable.finalY + 6; const W = doc.internal.pageSize.getWidth();
-  const filas = []; if (+pr.ivaPct) filas.push(['Subtotal sin IVA', fx(cv(c.precio))], [`IVA ${fmtN(pr.ivaPct, 1)}%`, fx(cv(c.iva))]);
-  filas.forEach(([a, b]) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GRIS); doc.text(a, W - 66, y); doc.setTextColor(...TINTA); doc.text(b, W - 16, y, {align:'right'}); y += 5; });
+  // al cliente: un solo total con IVA incluido, sin subtotal ni IVA aparte (los renglones ya van con IVA incluido)
   doc.setFillColor(...TINTA); doc.rect(W - 86, y - 1, 70, 10, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('TOTAL', W - 82, y + 5.6); doc.text(fx(totalDoc), W - 19, y + 5.6, {align:'right'});
+  if (+pr.ivaPct) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text('IVA incluido', W - 16, y + 14, {align:'right'}); y += 5; }
   y += 14;
   if (+pr.anticipoPct) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GRIS); doc.text(`Anticipo para iniciar la fabricación (${fmtN(pr.anticipoPct, 0)}%): ${fx(mon ? Math.round(totalDoc * pr.anticipoPct) / 100 : totalDoc * pr.anticipoPct / 100)}`, W - 16, y, {align:'right'}); y += 8; }
   const cond = [...String(P().condicionesPresupuesto || '').split('\n').map(s => s.trim()).filter(Boolean)];
   if (ver.notas) cond.unshift(ver.notas);
   if (cond.length) { y = pdfBloque(doc, 16, y, W - 32, 'Observaciones', cond, true) + 2; }
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text(`Precios en ${MONEDAS[mon || 'PYG'].plural}. Medidas en milímetros.`, 16, y + 2); y += 12;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text(`Precios en ${MONEDAS[mon || 'PYG'].plural}${+pr.ivaPct ? ', IVA incluido' : ''}. Medidas en milímetros.`, 16, y + 2); y += 12;
   const srcDis = await Promise.all((ver.items || []).map(it => disenoDeAsync(it)));
   y = await pdfDisenos(doc, y, (ver.items || []).map((it, i) => ({titulo:`${i + 1}. ${it.codigo === 'A medida' ? (it.nombre || 'Case a medida') : (it.codigo || '') + ' – ' + (it.nombre || '')}${it.medidas ? ' (' + it.medidas + ')' : ''}`, src:srcDis[i]})));
   pdfFirmas(doc, y, ['Aceptación del cliente']);
