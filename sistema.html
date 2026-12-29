@@ -293,6 +293,7 @@ const IC = {
   info:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
   send:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5l18-8.5L3 3.5l.01 6.6L15 12 3.01 13.9z"/></svg>',
+  repair:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12h18M10.5 12v2h3v-2"/></svg>',
   copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
 };
 
@@ -399,13 +400,13 @@ function paramSnap(P){ const s = {}; ['tarifaHora','gastosMensuales','horasProdu
 /* ============ estado ============ */
 const S = {
   mode:'loading', db:null, user:null, me:null, canAdmin:false, canWrite:true, names:{},
-  params:null, materiales:[], productos:[], presupuestos:[], clientes:[], plan:[], fondos:[], proveedores:[], compras:[], ordenes:[], movimientos:[], asientos:[], stockajustes:[], ots:[], stockmovs:[], wachats:[], wamsgs:[], reglas:null, cierres:null, got:{}, facturas:[], perfiles:[], sb:null, email:'',
+  params:null, materiales:[], productos:[], presupuestos:[], clientes:[], plan:[], fondos:[], proveedores:[], compras:[], ordenes:[], movimientos:[], asientos:[], stockajustes:[], ots:[], stockmovs:[], servicios:[], servtec:null, wachats:[], wamsgs:[], reglas:null, cierres:null, got:{}, facturas:[], perfiles:[], sb:null, email:'',
   route:'tablero', detailId:null, detailV:null, draft:null, editId:null,
   f:{per:'90', prod:'', com:'', est:''}, lf:{est:'abiertos', q:''}, catTab:'param',
 };
 const P = () => S.params || {};
 const LS_KEY = 'lfl-presupuestos-prueba-v1';
-function persist(){ if (S.mode !== 'mem') return; try { localStorage.setItem(LS_KEY, JSON.stringify({params:S.params, materiales:S.materiales, productos:S.productos, presupuestos:S.presupuestos, clientes:S.clientes, plan:S.plan, fondos:S.fondos, proveedores:S.proveedores, compras:S.compras, ordenes:S.ordenes, movimientos:S.movimientos, asientos:S.asientos, stockajustes:S.stockajustes, ots:S.ots, stockmovs:S.stockmovs, reglas:S.reglas, cierres:S.cierres})); } catch(e) { toast('El navegador no permite guardar datos (¿modo privado?).'); } }
+function persist(){ if (S.mode !== 'mem') return; try { localStorage.setItem(LS_KEY, JSON.stringify({params:S.params, materiales:S.materiales, productos:S.productos, presupuestos:S.presupuestos, clientes:S.clientes, plan:S.plan, fondos:S.fondos, proveedores:S.proveedores, compras:S.compras, ordenes:S.ordenes, movimientos:S.movimientos, asientos:S.asientos, stockajustes:S.stockajustes, ots:S.ots, stockmovs:S.stockmovs, servicios:S.servicios, servtec:S.servtec, reglas:S.reglas, cierres:S.cierres})); } catch(e) { toast('El navegador no permite guardar datos (¿modo privado?).'); } }
 
 /* ============ datos (base compartida o memoria) ============ */
 function banner(t){ $('#banner').innerHTML = t ? `<div class="banner">${t}</div>` : ''; }
@@ -430,8 +431,8 @@ async function init(){
     clearTimeout(loadTimer);
     S.mode = 'mem'; S.canAdmin = true; S.esAdmin = true; S.apruebaOP = true;
     let saved = null; try { saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch(e) {}
-    if (saved) { S.params = saved.params; S.materiales = saved.materiales || []; S.productos = saved.productos || []; S.presupuestos = saved.presupuestos || []; S.clientes = saved.clientes || []; S.plan = saved.plan || []; S.fondos = saved.fondos || []; S.proveedores = saved.proveedores || []; S.compras = saved.compras || []; S.ordenes = saved.ordenes || []; S.movimientos = saved.movimientos || []; S.asientos = saved.asientos || []; S.stockajustes = saved.stockajustes || []; S.ots = saved.ots || []; S.stockmovs = saved.stockmovs || []; S.reglas = saved.reglas || null; S.cierres = saved.cierres || null; if (!S.fondos.length) S.fondos = clone(DEMO_FONDOS); }
-    else { S.params = clone(DEMO_PARAMS); S.materiales = clone(DEMO_MAT); S.productos = []; S.presupuestos = []; S.clientes = []; S.plan = []; S.fondos = []; S.proveedores = []; S.compras = []; S.ordenes = []; S.movimientos = []; S.asientos = []; S.stockajustes = []; S.ots = []; S.stockmovs = []; S.wachats = []; S.wamsgs = []; S.reglas = null; S.cierres = null; S.fondos = clone(DEMO_FONDOS); }
+    if (saved) { S.params = saved.params; S.materiales = saved.materiales || []; S.productos = saved.productos || []; S.presupuestos = saved.presupuestos || []; S.clientes = saved.clientes || []; S.plan = saved.plan || []; S.fondos = saved.fondos || []; S.proveedores = saved.proveedores || []; S.compras = saved.compras || []; S.ordenes = saved.ordenes || []; S.movimientos = saved.movimientos || []; S.asientos = saved.asientos || []; S.stockajustes = saved.stockajustes || []; S.ots = saved.ots || []; S.stockmovs = saved.stockmovs || []; S.servicios = saved.servicios || []; S.servtec = saved.servtec || null; S.reglas = saved.reglas || null; S.cierres = saved.cierres || null; if (!S.fondos.length) S.fondos = clone(DEMO_FONDOS); }
+    else { S.params = clone(DEMO_PARAMS); S.materiales = clone(DEMO_MAT); S.productos = []; S.presupuestos = []; S.clientes = []; S.plan = []; S.fondos = []; S.proveedores = []; S.compras = []; S.ordenes = []; S.movimientos = []; S.asientos = []; S.stockajustes = []; S.ots = []; S.stockmovs = []; S.servicios = []; S.servtec = null; S.wachats = []; S.wamsgs = []; S.reglas = null; S.cierres = null; S.fondos = clone(DEMO_FONDOS); }
     try { S.me = localStorage.getItem(LS_KEY + '-nombre') || ''; } catch(e) {}
     banner('Versión de prueba: los datos se guardan <b>solo en este dispositivo</b> y no se comparten con los demás.');
     render();
@@ -505,7 +506,7 @@ async function nextNumero(){
 /* ============ navegación ============ */
 const ROUTES = [
   {k:'tablero', n:'Tablero', ic:'dash', g:'Ventas'}, {k:'presupuestos', n:'Presupuestos', nm:'Presup.', ic:'list', g:'Ventas'}, {k:'nuevo', n:'Nuevo presupuesto', nm:'Nuevo', ic:'plus', g:'Ventas'}, {k:'clientes', n:'Clientes', ic:'users', g:'Ventas'}, {k:'whatsapp', n:'WhatsApp', ic:'chat', g:'Ventas'},
-  {k:'ot', n:'Órdenes de trabajo', nm:'Taller', ic:'tool', g:'Producción'}, {k:'stock', n:'Stock y compras', nm:'Stock', ic:'stock', g:'Producción'},
+  {k:'ot', n:'Órdenes de trabajo', nm:'Taller', ic:'tool', g:'Producción'}, {k:'servicio', n:'Servicio técnico', nm:'Servicio', ic:'repair', g:'Producción'}, {k:'stock', n:'Stock y compras', nm:'Stock', ic:'stock', g:'Producción'},
   {k:'cumplimiento', n:'Cumplimiento del mes', nm:'Cumplim.', ic:'dash', g:'Finanzas'}, {k:'caja', n:'Caja', ic:'cash', g:'Finanzas'}, {k:'contabilidad', n:'Contabilidad', nm:'Contab.', ic:'book', g:'Finanzas'},
   {k:'catalogo', n:'Configuración', nm:'Config.', ic:'gear', g:'Ajustes'}, {k:'asistente', n:'Asistente WhatsApp (demo)', nm:'Asistente', ic:'chat', g:'Ajustes'}, {k:'menu', n:'Más', ic:'dots'},
 ];
@@ -540,6 +541,7 @@ function doRender(){
   else if (S.route === 'asistente') { v.innerHTML = viewChat(); chatBoot(); }
   else if (S.route === 'catalogo') v.innerHTML = viewCatalogo();
   else if (S.route === 'ot') v.innerHTML = viewOT();
+  else if (S.route === 'servicio') v.innerHTML = viewServicio();
   else if (S.route === 'stock') v.innerHTML = viewStock();
   else if (S.route === 'whatsapp') { // conserva posición de lectura, texto y foco al refrescar
     const b0 = $('#wa-msgs'), st = b0 ? b0.scrollTop : 0, alFondo = b0 && b0.scrollHeight - b0.scrollTop - b0.clientHeight < 60, foco = document.activeElement && document.activeElement.id === 'wa-txt';
@@ -548,6 +550,7 @@ function doRender(){
     if (foco) { const t = $('#wa-txt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } } }
   renderLayer();
   if (S.otId) dibujarOT();
+  if (S.stId) dibujarST();
   if (S.route === 'whatsapp' || S.route === 'caja' || S.route === 'contabilidad' || S.route === 'stock') waCargarArchivos().then(() => { const b = $('#wa-msgs'); if (b && S.route === 'whatsapp' && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; });
   if (S.mode === 'supa' || S.mode === 'mem') { revisarAvisos(); if (!_pdfLib && _pdfAuto) { _pdfAuto = false; setTimeout(() => prepararPDF().catch(() => {}), 1500); } }
 }
@@ -671,7 +674,7 @@ function viewLista(){
     ${buscador('pres', 'Buscar N°, cliente, RUC, teléfono o case')}
   </div>
   ${loadingOr(`<div class="card">${L.length ? `<table class="t"><thead><tr><th>N°</th><th>Cliente</th><th class="hide-m">Productos</th><th class="r">Importe</th><th class="hide-m">Estado</th><th class="hide-m">Actualizado</th></tr></thead><tbody>
-    ${L.map(p => `<tr class="click" onclick="openDetail('${esc(p.id)}')"><td style="white-space:nowrap"><b>${esc(p.numero)}</b><div class="small muted">v${(p.versiones||[]).length||0}</div></td>
+    ${L.map(p => `<tr class="click" onclick="openDetail('${esc(p.id)}')"><td style="white-space:nowrap"><b>${esc(p.numero)}</b><div class="small muted">v${(p.versiones||[]).length||0}${p.servicioId ? ' · <span style="color:#b3541e;font-weight:600">Reparación</span>' : ''}</div></td>
       <td>${esc(p.cliente&&p.cliente.nombre)}<div class="small muted">${esc(p.cliente&&p.cliente.empresa||'')}</div><div class="show-m" style="margin-top:4px">${estTag(p.estado, p.aprobado)}</div></td>
       <td class="hide-m small">${esc((p.productos||[]).join(', ')||'—')}</td>
       <td class="r num" style="white-space:nowrap"><b>${p.precioFinal ? gs(p.precioFinal) : '—'}</b>${p.moneda && p.moneda !== 'PYG' && p.totalMoneda ? `<div class="small muted">${fmtME(p.totalMoneda, p.moneda)}</div>` : ''}</td>
@@ -711,6 +714,7 @@ function viewEditor(){
   <div class="top"><div><h1>${p ? `Nueva versión · ${esc(p.numero)}` : 'Nuevo presupuesto'}</h1><p>${p ? `Se guarda como v${(p.versiones||[]).length+1}; las versiones anteriores no se borran.` : 'Cargá el cliente, los productos y los adicionales. El precio se calcula solo.'}</p></div>
     ${p ? `<button class="btn" onclick="cancelEdit()">Cancelar</button>` : ''}</div>
   ${noParamsNote()}
+  ${d.servicioId ? stNotaEditor(d) : ''}
   <div class="ed">
    <div>
     <div class="card pad sec"><div class="sec-h"><h2>Cliente</h2></div>
@@ -931,8 +935,9 @@ async function saveDraft(estado, origen){
       const numero = await nextNumero();
       const ver = buildVersion(d, 1);
       const doc = {numero, cliente:clone(d.cliente), estado, aprobado:null, versiones:[ver], creado:now(), creadoPor:S.me, actualizado:now(), origen: origen || 'formulario',
-        historial:[{fecha:now(), por:S.me, texto: `Creado (${origen==='asistente'?'asistente WhatsApp':'formulario'}) · ${EST[estado].n}`}], ...resumenCampos(ver)};
+        historial:[{fecha:now(), por:S.me, texto: `Creado (${origen==='asistente'?'asistente WhatsApp':'formulario'}) · ${EST[estado].n}${d.servicioId ? ' · reparación ' + d.servicioId : ''}`}], ...resumenCampos(ver), ...(d.servicioId ? {servicioId:d.servicioId, tipoTrabajo:'reparacion'} : {})};
       await put('presupuestos', numero, doc);
+      if (d.servicioId) await stTrasPresupuesto(d.servicioId, numero);
       toast(`${numero} creado`);
       S.draft = null; newDraft();
       if (origen !== 'asistente') { go('presupuestos'); openDetail(numero); }
@@ -974,7 +979,7 @@ function renderLayer(){
   const tel = (p.cliente && p.cliente.telefono || '').replace(/\D/g, '');
   const html = `<div class="ov" onclick="if(event.target===this)closeDetail()"><div class="drawer">
     <div class="dr-h"><div class="row" style="justify-content:space-between;align-items:flex-start">
-      <div><div class="row" style="gap:10px"><h1>${esc(p.numero)}</h1>${estTag(p.estado, aprob)}</div>
+      <div><div class="row" style="gap:10px"><h1>${esc(p.numero)}</h1>${estTag(p.estado, aprob)}${p.servicioId ? `<a href="#" class="tag" style="background:#fff4e6;color:#b3541e;text-decoration:none" onclick="closeDetail();abrirST('${esc(p.servicioId)}');return false">Reparación · ${esc(p.servicioId)}</a>` : ''}</div>
         <div class="muted" style="margin-top:4px">${esc(p.cliente&&p.cliente.nombre)}${p.cliente&&p.cliente.empresa ? ' · ' + esc(p.cliente.empresa) : ''}${tel ? ' · +' + esc(tel) : ''}</div></div>
       <button class="x" style="font-size:26px" onclick="closeDetail()" aria-label="Cerrar">×</button></div>
       <div class="steps">${steps.map((s,i) => `<i class="${p.estado==='perdido' ? 'lost' : i < si ? 'on' : i === si ? 'cur' : ''}" title="${esc(EST[s].n)}"></i>`).join('')}</div>
@@ -1120,7 +1125,7 @@ async function confirmarVenta(){
 async function generarOTsPres(fecha){
   const p = S.presupuestos.find(x => x.id === S.detailId); if (!p || p.otGeneradas) return;
   try { const ids = await generarOTs(p, typeof fecha === 'string' ? fecha : (p.fechaPrometida || ''));
-    if (ids.length) { await patchPres(p.id, {otGeneradas:ids}, `Órdenes de trabajo generadas: ${ids.join(', ')}`); toast(`${ids.length} OT generada${ids.length > 1 ? 's' : ''}: ${ids.join(', ')}`); } }
+    if (ids.length) { await patchPres(p.id, {otGeneradas:ids}, `Órdenes de trabajo generadas: ${ids.join(', ')}`); if (p.servicioId) await stTrasOT(p.servicioId, ids); toast(`${ids.length} OT generada${ids.length > 1 ? 's' : ''}: ${ids.join(', ')}`); } }
   catch(e) { toast('No se pudieron generar las OT: ' + (e.message || e)); }
 }
 async function marcarPerdido(){
@@ -1213,7 +1218,7 @@ function viewParams(ro){
     ${S.mode==='mem' ? `<div class="row" style="margin-top:20px;padding-top:14px;border-top:1px solid var(--line);justify-content:space-between"><span class="small muted">Prueba local: podés empezar de cero cuando quieras.</span><button class="btn sm bad" onclick="resetPrueba()">Borrar datos de prueba</button></div>` : ''}
   </div>`;
 }
-async function resetPrueba(){ if (!(await dialog('Borrar datos de prueba', 'Se borran presupuestos, productos y cambios de costos de <b>este dispositivo</b>. No afecta a los demás.', 'Borrar todo'))) return; try { localStorage.removeItem(LS_KEY); } catch(e) {} S.params = clone(DEMO_PARAMS); S.materiales = clone(DEMO_MAT); S.productos = []; S.presupuestos = []; S.clientes = []; S.plan = []; S.fondos = []; S.proveedores = []; S.compras = []; S.ordenes = []; S.movimientos = []; S.asientos = []; S.stockajustes = []; S.ots = []; S.stockmovs = []; S.wachats = []; S.wamsgs = []; S.reglas = null; S.cierres = null; S.fondos = clone(DEMO_FONDOS); persist(); render(); toast('Datos borrados'); }
+async function resetPrueba(){ if (!(await dialog('Borrar datos de prueba', 'Se borran presupuestos, productos y cambios de costos de <b>este dispositivo</b>. No afecta a los demás.', 'Borrar todo'))) return; try { localStorage.removeItem(LS_KEY); } catch(e) {} S.params = clone(DEMO_PARAMS); S.materiales = clone(DEMO_MAT); S.productos = []; S.presupuestos = []; S.clientes = []; S.plan = []; S.fondos = []; S.proveedores = []; S.compras = []; S.ordenes = []; S.movimientos = []; S.asientos = []; S.stockajustes = []; S.ots = []; S.stockmovs = []; S.servicios = []; S.servtec = null; S.wachats = []; S.wamsgs = []; S.reglas = null; S.cierres = null; S.fondos = clone(DEMO_FONDOS); persist(); render(); toast('Datos borrados'); }
 async function saveParams(){
   const keys = ['tarifaHora','gastosMensuales','horasProductivasMes','desperdicioPct','margenObjetivo','margenMinimo','descuentoMax','redondeo','validezDias','anticipoPct','seguimientoDias','ivaPct'];
   const d = {}; keys.forEach(k => { const v = $('#pp-'+k).value; d[k] = v === '' ? null : pf(v); });
@@ -1492,14 +1497,14 @@ function aplicarDoc(row){
   if (col === 'config') { if (id === 'params') { S.params = data;
     // Si el presupuesto nuevo se abrió antes de que llegaran los parámetros, toma el margen objetivo vigente.
     if (S.draft && S.draft._margenDef && data && data.margenObjetivo != null) { S.draft.margen = +data.margenObjetivo; delete S.draft._margenDef; } }
-    else if (['reglas','cierres'].includes(id)) S[id] = data; return; }
+    else if (['reglas','cierres','servtec'].includes(id)) S[id] = data; return; }
   const arr = S[col]; if (!arr) return;
   const v = {id, ...data}; const i = arr.findIndex(x => x.id === id);
   if (i >= 0) arr[i] = v; else arr.push(v);
   if (col === 'presupuestos') arr.sort((a,b) => String(b.creado).localeCompare(String(a.creado)));
   if (col === 'productos') arr.sort((a,b) => String(a.codigo).localeCompare(String(b.codigo)));
 }
-function quitarDoc({col, id}){ if (col === 'config') { if (id === 'params') S.params = null; else if (['reglas','cierres'].includes(id)) S[id] = null; return; } if (S[col]) S[col] = S[col].filter(x => x.id !== id); }
+function quitarDoc({col, id}){ if (col === 'config') { if (id === 'params') S.params = null; else if (['reglas','cierres','servtec'].includes(id)) S[id] = null; return; } if (S[col]) S[col] = S[col].filter(x => x.id !== id); }
 function aplicarPerfiles(){
   S.names = {}; S.perfiles.forEach(p => S.names[p.user_id] = p.nombre || 'Usuario');
   const yo = S.perfiles.find(p => p.user_id === S.me); S.canAdmin = !!(yo && yo.rol === 'socio');
@@ -1533,7 +1538,7 @@ async function iniciarSesion(session){
   ]);
   clearTimeout(timer);
   if (d.error) { banner('No se pudieron leer los datos: ' + esc(d.error.message)); return; }
-  S.params = null; S.materiales = []; S.productos = []; S.presupuestos = []; S.clientes = []; S.plan = []; S.fondos = []; S.proveedores = []; S.compras = []; S.ordenes = []; S.movimientos = []; S.asientos = []; S.stockajustes = []; S.ots = []; S.stockmovs = []; S.wachats = []; S.wamsgs = []; S.reglas = null; S.cierres = null;
+  S.params = null; S.materiales = []; S.productos = []; S.presupuestos = []; S.clientes = []; S.plan = []; S.fondos = []; S.proveedores = []; S.compras = []; S.ordenes = []; S.movimientos = []; S.asientos = []; S.stockajustes = []; S.ots = []; S.stockmovs = []; S.servicios = []; S.servtec = null; S.wachats = []; S.wamsgs = []; S.reglas = null; S.cierres = null;
   d.data.forEach(aplicarDoc);
   S.perfiles = pf.data || []; aplicarPerfiles();
   S.facturas = fc.data || [];
@@ -3089,7 +3094,7 @@ async function guardarEquilibrio(){
 /* ============ BUSCADOR GENERAL (barra superior, en todas las pantallas) ============
    Busca a la vez en presupuestos, clientes, OT, facturas, cobros y pagos, órdenes de pago, compras,
    proveedores, materiales y productos. Atajos: "/" o Ctrl/Cmd+K para buscar, Esc para cerrar. */
-const GS_TIPOS = {pres:'Presupuesto', cli:'Cliente', ot:'Orden de trabajo', fac:'Factura', mov:'Caja', op:'Orden de pago', compra:'Compra', prov:'Proveedor', mat:'Material', prod:'Producto'};
+const GS_TIPOS = {pres:'Presupuesto', cli:'Cliente', ot:'Orden de trabajo', st:'Servicio técnico', fac:'Factura', mov:'Caja', op:'Orden de pago', compra:'Compra', prov:'Proveedor', mat:'Material', prod:'Producto'};
 let gsSel = 0, gsLista = [];
 function gsResultados(q){
   q = String(q || '').trim(); if (normTxt(q).length < 2) return [];
@@ -3101,6 +3106,8 @@ function gsResultados(q){
   buscarClientes(q, 50).forEach(c => add('cli', c.id, c.nombre + (c.empresa ? ' · ' + c.empresa : ''), [c.documento ? (c.tipoDoc === 'ci' ? 'CI ' : 'RUC ') + c.documento : '', c.telefono].filter(Boolean).join(' · ') || 'Cliente'));
   (S.ots || []).forEach(o => { if (coincide([o.id, o.cliente, o.codigo, o.descripcion, o.presNum].join(' '), q))
     add('ot', o.id, `${o.id} · ${o.cliente || ''}`, [o.codigo, o.descripcion, o.estado].filter(Boolean).join(' · '), '', o.creado || o.fechaPrometida); });
+  (S.servicios || []).forEach(x => { if (coincide([x.id, (x.cliente || {}).nombre, x.caseDesc, x.falla, x.presOrigen, x.presupuestoId].join(' '), q))
+    add('st', x.id, `${x.id} · ${(x.cliente || {}).nombre || ''}`, ['Reparación', x.caseDesc, (STE[x.estado] || {}).n].filter(Boolean).join(' · '), '', x.creado); });
   try { ventasContables().forEach(v => { if (coincide([v.numero, v.cliente, v.doc, v.presNum].join(' '), q) || dig(v.numero) || dig(v.doc))
     add('fac', v.presId, `Factura ${v.numero || ''} · ${v.cliente || ''}`, `${fDate(v.fecha)} · ${gs(v.total)}${v.presNum ? ' · ' + v.presNum : ''}`, '', v.fecha); }); } catch(e) {}
   (S.movimientos || []).forEach(m => { const pn = m.presupuestoId ? ((S.presupuestos.find(x => x.id === m.presupuestoId) || {}).numero || '') : '';
@@ -3146,6 +3153,7 @@ function gsIr(i){
   if (r.tipo === 'pres' || r.tipo === 'fac') { if (!r.id) return; go('presupuestos'); tras(() => openDetail(r.id)); }
   else if (r.tipo === 'cli') { go('clientes'); tras(() => fichaCliente(r.id)); }
   else if (r.tipo === 'ot') { S.otId = r.id; go('ot'); tras(() => { if (S.route === 'ot') dibujarOT(); }); }
+  else if (r.tipo === 'st') { go('servicio'); abrirST(r.id); }
   else if (r.tipo === 'mov') { S.cj.tab = 'mov'; S.cj.mes = r.extra; S.cj.fondo = ''; go('caja'); }
   else if (r.tipo === 'op') { S.cj.tab = 'op'; S.cj.est = 'todas'; go('caja'); }
   else if (r.tipo === 'compra') { S.sk.tab = 'compras'; go('stock'); }
@@ -3166,8 +3174,8 @@ function viewMenu(){
 
 /* ============ ELIMINAR REGISTROS (solo administradores) ============ */
 const BTN_DEL = (fn, txt = 'Eliminar') => S.esAdmin ? `<button class="btn sm ghost" style="color:var(--bad)" onclick="${fn}">🗑 ${txt}</button>` : '';
-const ETQ = {presupuestos:'Presupuesto', clientes:'Cliente', movimientos:'Movimiento de caja', ordenes:'Orden de pago', compras:'Compra', proveedores:'Proveedor', asientos:'Asiento manual', stockajustes:'Ajuste de stock', ots:'Orden de trabajo', stockmovs:'Movimiento de stock', fondos:'Cuenta de dinero', facturas:'Factura SIFEN'};
-const ORDEN_DEL = ['stockmovs','ots','movimientos','ordenes','compras','facturas','stockajustes','asientos','presupuestos','proveedores','clientes','fondos'];
+const ETQ = {presupuestos:'Presupuesto', clientes:'Cliente', movimientos:'Movimiento de caja', ordenes:'Orden de pago', compras:'Compra', proveedores:'Proveedor', asientos:'Asiento manual', stockajustes:'Ajuste de stock', ots:'Orden de trabajo', servicios:'Servicio técnico', stockmovs:'Movimiento de stock', fondos:'Cuenta de dinero', facturas:'Factura SIFEN'};
+const ORDEN_DEL = ['stockmovs','servicios','ots','movimientos','ordenes','compras','facturas','stockajustes','asientos','presupuestos','proveedores','clientes','fondos'];
 const pagosDeOP = id => (S.movimientos || []).filter(m => m.tipo === 'egreso' && m.opId === id);
 const opsDeCompra = id => (S.ordenes || []).filter(o => o.destino && o.destino.compraId === id);
 function depsPresupuesto(p){ return [
@@ -3717,7 +3725,7 @@ function itemInfo(k){
   const t = String(k).slice(0,1), id = String(k).slice(2);
   if (t === 'm') { const m = matById(id) || {}; return {tipo:'material', nombre:m.nombre || '(material eliminado)', unidad:m.unidad || '', precio:+m.precio || 0, cta:CTA.inventario}; }
   if (t === 'p') { const p = S.productos.find(x => x.id === id) || {}; return {tipo:'producto', nombre:`${p.codigo || ''} ${p.nombre || '(producto eliminado)'}`.trim(), unidad:'u', precio:0, cta:CTA_ERP.terminados}; }
-  const o = (S.ots || []).find(x => x.id === id) || {}; return {tipo:'medida', nombre:`${id} · case a medida${o.cliente ? ' · ' + o.cliente : ''}`, unidad:'u', precio:0, cta:CTA_ERP.terminados};
+  const o = (S.ots || []).find(x => x.id === id) || {}; return {tipo:'medida', nombre:`${id} · ${o.tipo === 'reparacion' ? 'reparación' : 'case a medida'}${o.cliente ? ' · ' + o.cliente : ''}`, unidad:'u', precio:0, cta:CTA_ERP.terminados};
 }
 const SM_TXT = {inicial:'Inventario inicial', ajuste:'Ajuste de inventario', baja:'Baja', consumo:'Entrega de materiales a OT', devolucion:'Devolución de sobrante', produccion:'Ingreso de producto terminado', entrega:'Entrega al cliente'};
 const SM_ORDEN = {inicial:0, consumo:1, devolucion:1.5, produccion:2, entrega:3, baja:4};
@@ -3881,6 +3889,276 @@ async function confirmarConteo(){
   try { await guardarStockMov({tipo:'ajuste', fecha:$('#cf-f').value, motivo:'Conteo físico', lineas}); toast('Ajuste por conteo registrado'); S.sk.tab = 'existencias'; render(); } catch(e) { toast(e.message); }
 }
 
+/* ---------- SERVICIO TÉCNICO (reparación y mantenimiento de cases) ----------
+   Un ingreso por case que llega al taller. Reutiliza lo que ya existe:
+   el presupuesto de reparación es un presupuesto más (marcado "Reparación"), entra en facturación y cobranza,
+   y al aprobarlo el cliente genera su OT como cualquier trabajo. Si es un case de LFL se vincula al presupuesto original.
+   Tres reglas siguen sin definir (margen, garantía, cases de otros fabricantes): quedan visibles y editables en la pantalla. */
+const ST_EST = [
+  {k:'ingresado', n:'Ingresado', c:'#55534f', bg:'var(--neutral-soft)'}, {k:'diagnostico', n:'En diagnóstico', c:'#7a4fc4', bg:'#f1ebfb'},
+  {k:'esperando_aprobacion', n:'Esperando aprobación', c:'#9a6212', bg:'var(--warn-soft)'}, {k:'en_reparacion', n:'En reparación', c:'#1c6ed4', bg:'var(--info-soft)'},
+  {k:'listo', n:'Listo para retirar', c:'#2b8a3e', bg:'var(--ok-soft)'}, {k:'entregado', n:'Entregado', c:'#55534f', bg:'var(--neutral-soft)'},
+  {k:'devuelto', n:'Devuelto sin reparar', c:'#c92a2a', bg:'var(--bad-soft)'}];
+const STE = Object.fromEntries(ST_EST.map(e => [e.k, e]));
+const ST_PASOS = ['ingresado','diagnostico','esperando_aprobacion','en_reparacion','listo','entregado'];
+const ST_ABIERTOS = ['ingresado','diagnostico','esperando_aprobacion','en_reparacion','listo'];
+const ETAPAS_REPARACION = [{n:'Reparación', p:90}, {n:'Control final', p:10}];
+const otItemStock = o => (o.tipo === 'a_medida' || o.tipo === 'reparacion') ? 'o:' + o.id : 'p:' + o.productoId;
+const stTag = k => { const e = STE[k] || STE.ingresado; return `<span class="tag" style="background:${e.bg};color:${e.c}"><span class="dot"></span>${e.n}</span>`; };
+const stActual = () => (S.servicios || []).find(x => x.id === S.stId);
+const stDias = x => Math.max(0, Math.round((Date.now() - Date.parse(String(x.fechaIngreso || x.creado).slice(0, 10) + 'T12:00:00')) / 864e5));
+// Reglas pendientes de definir con Leo y Limber (config/servtec). Sin cargar = comportamiento neutro.
+const ST_REGLAS_DEF = {margen:'', garantia:'caso', otros:'sin_definir'};
+const stReglas = () => ({...ST_REGLAS_DEF, ...(S.servtec || {})});
+const stMargen = () => { const m = stReglas().margen; return m !== '' && m != null && !isNaN(+m) ? +m : (P().margenObjetivo ?? 60); };
+const ST_GAR = {caso:'Se decide en cada ingreso', sin_cargo:'Sin cargo: pasa al taller sin presupuesto', cotiza:'Se cotiza igual que una reparación común'};
+const ST_OTROS = {sin_definir:'Sin definir (se reciben, con aviso)', si:'Se reciben', no:'No se reciben'};
+const ST_FAB = {lfl:'LFL', otro:'Otro fabricante', no_sabe:'No se sabe'};
+const ST_GARV = {si:'Sí', no:'No', revisar:'A revisar'};
+S.stf = {est:'abiertos'}; S.stId = null;
+
+async function siguienteST(){ const n = (S.servicios || []).reduce((m,x) => Math.max(m, parseInt(String(x.id).replace(/\D/g,''), 10) || 0), 0); return 'ST-' + String(n + 1).padStart(4, '0'); }
+async function patchST(id, cambios, texto){
+  const x = (S.servicios || []).find(y => y.id === id); if (!x) return;
+  const d = clone(x); delete d.id; Object.assign(d, cambios, {actualizado:now()});
+  if (texto) d.historial = [...(x.historial || []), {fecha:now(), por:S.me, texto}];
+  await put('servicios', id, d);
+}
+// enganches desde presupuestos y OT
+async function stTrasPresupuesto(stId, numero){ try { await patchST(stId, {presupuestoId:numero, estado:'esperando_aprobacion'}, `Presupuesto de reparación ${numero} creado → esperando aprobación`); } catch(e) {} }
+async function stTrasOT(stId, ids){ const x = (S.servicios || []).find(y => y.id === stId); if (!x) return;
+  try { await patchST(stId, {otIds:[...new Set([...(x.otIds || []), ...ids])], estado:'en_reparacion'}, `Aprobado por el cliente: ${ids.join(', ')} al taller`); } catch(e) {} }
+async function stDesdeOT(stId, estado, texto, extra){ const x = (S.servicios || []).find(y => y.id === stId); if (!x || ['entregado','devuelto'].includes(x.estado)) return;
+  try { await patchST(stId, {estado, ...(extra || {})}, texto); } catch(e) {} }
+
+function viewServicio(){
+  const T = (S.servicios || []).slice().sort((a,b) => String(b.id).localeCompare(String(a.id)));
+  const f = S.stf.est, q = S.bq.st || '';
+  const L = T.filter(x => (f === 'todos' || (f === 'abiertos' ? ST_ABIERTOS.includes(x.estado) : x.estado === f)) &&
+    (!q.trim() || coincide([x.id, (x.cliente || {}).nombre, (x.cliente || {}).empresa, x.caseDesc, x.falla, x.presOrigen, x.presupuestoId].join(' '), q)));
+  const ab = T.filter(x => ST_ABIERTOS.includes(x.estado)), esp = T.filter(x => x.estado === 'esperando_aprobacion'), listos = T.filter(x => x.estado === 'listo');
+  const mes = hoyISO().slice(0, 7), entMes = T.filter(x => x.estado === 'entregado' && String(x.fechaEntrega || '').slice(0, 7) === mes);
+  return `<div class="top"><div><h1>Servicio técnico</h1><p>Cases que entran para mantenimiento o reparación: ingreso, diagnóstico, presupuesto de reparación, taller y entrega.</p></div>
+    <button class="btn pri" onclick="nuevoIngresoST()">+ Ingreso de case</button></div>
+  <div class="kpis">
+    <div class="card kpi"><div class="l">En el taller</div><div class="v num">${ab.length}</div><div class="s">${ab.length ? `El más antiguo lleva ${Math.max(...ab.map(stDias))} días` : 'Ningún case ingresado'}</div></div>
+    <div class="card kpi"><div class="l">Esperando aprobación</div><div class="v num">${esp.length}</div><div class="s">Presupuesto enviado al cliente</div></div>
+    <div class="card kpi"><div class="l">Listos para retirar</div><div class="v num">${listos.length}</div><div class="s">${listos.length ? 'Avisar al cliente' : '—'}</div></div>
+    <div class="card kpi"><div class="l">Entregados este mes</div><div class="v num">${entMes.length}</div><div class="s">${nombreMes(mes)}</div></div></div>
+  <div class="row" style="margin-bottom:12px"><div class="seg">${[['abiertos','Abiertos'],['ingresado','Ingresados'],['diagnostico','Diagnóstico'],['esperando_aprobacion','Esperando'],['en_reparacion','En reparación'],['listo','Listos'],['entregado','Entregados'],['todos','Todos']].map(([k,n]) => `<button class="${f===k?'on':''}" onclick="S.stf.est='${k}';render()">${n}</button>`).join('')}</div>
+    ${buscador('st', 'Buscar N°, cliente, case o falla', 300)}</div>
+  ${loadingOr(`<div class="card">${L.length ? `<table class="t"><thead><tr><th>N°</th><th>Case</th><th class="hide-m">Cliente</th><th class="hide-m">Falla</th><th class="r">Días</th><th>Estado</th></tr></thead><tbody>
+    ${L.map(x => `<tr class="click" onclick="abrirST('${esc(x.id)}')"><td><b>${esc(x.id)}</b><div class="small muted">${fDate(x.fechaIngreso || x.creado)}</div></td>
+      <td>${esc(x.caseDesc || '—')}<div class="small muted">${esc(ST_FAB[x.fabricante] || '')}${x.presOrigen ? ' · ' + esc(x.presOrigen) : ''}${x.garantia === 'si' ? ' · <b>garantía</b>' : ''}</div><div class="show-m small">${esc((x.cliente || {}).nombre || '')}</div></td>
+      <td class="hide-m">${esc((x.cliente || {}).nombre || '—')}</td><td class="hide-m small">${esc(String(x.falla || '').slice(0, 80))}</td>
+      <td class="r num">${ST_ABIERTOS.includes(x.estado) ? stDias(x) : '—'}</td><td>${stTag(x.estado)}</td></tr>`).join('')}
+  </tbody></table>` : q.trim() ? sinResultados(q) : `<div class="empty"><b>Sin cases ${f === 'abiertos' ? 'en el taller' : 'en esta lista'}</b>Cargá un ingreso cuando un cliente traiga un case para reparar o hacer mantenimiento.</div>`}</div>`)}
+  ${stReglasHTML()}`;
+}
+function stReglasHTML(){
+  const R = stReglas(), ro = !S.canAdmin;
+  return `<details class="card pad" style="margin-top:16px" ${S.servtec ? '' : 'open'}><summary style="cursor:pointer"><b>Reglas por definir con Leo y Limber</b> <span class="small muted">· hasta que se definan, el módulo funciona con lo que diga acá</span></summary>
+    <div class="grid3" style="gap:12px;margin-top:12px">
+      <label class="f">Margen de la reparación (%)<span class="h">Vacío = margen objetivo (${esc(P().margenObjetivo ?? '—')}%). La otra opción, repuestos a precio de lista más mano de obra, necesita un precio de lista por material que hoy no está cargado.</span>
+        <input class="in r" type="number" min="0" max="90" step="0.5" id="stR-m" value="${esc(R.margen)}" placeholder="${esc(P().margenObjetivo ?? 60)}" ${ro ? 'disabled' : ''}></label>
+      <label class="f">Case de LFL en garantía<span class="h">Cómo se trata cuando en el ingreso se marca "En garantía: Sí".</span>
+        <select class="in" id="stR-g" ${ro ? 'disabled' : ''}>${Object.entries(ST_GAR).map(([k,n]) => `<option value="${k}" ${R.garantia===k?'selected':''}>${n}</option>`).join('')}</select></label>
+      <label class="f">Cases de otros fabricantes<span class="h">Si se elige "No se reciben", el ingreso avisa antes de guardar.</span>
+        <select class="in" id="stR-o" ${ro ? 'disabled' : ''}>${Object.entries(ST_OTROS).map(([k,n]) => `<option value="${k}" ${R.otros===k?'selected':''}>${n}</option>`).join('')}</select></label></div>
+    ${ro ? '<div class="small muted" style="margin-top:8px">Solo un socio puede cambiarlas.</div>' : `<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sm dark" onclick="guardarReglasST()">Guardar reglas</button></div>`}</details>`;
+}
+async function guardarReglasST(){
+  const m = String($('#stR-m').value).trim();
+  if (m !== '' && (+m < 0 || +m >= 95)) { toast('El margen debe estar entre 0 y 95%'); return; }
+  try { await put('config', 'servtec', {margen: m === '' ? '' : +m, garantia:$('#stR-g').value, otros:$('#stR-o').value, actualizado:now(), actualizadoPor:S.me}); toast('Reglas de servicio técnico guardadas'); } catch(e) {}
+}
+
+async function nuevoIngresoST(){
+  const cliOpts = S.clientes.map(c => `<option value="${esc(c.nombre + (c.empresa ? ' · ' + c.empresa : ''))}">`).join('');
+  const presOpts = S.presupuestos.filter(p => p.estado === 'venta').map(p => `<option value="${esc(p.numero)}">${esc((p.cliente || {}).nombre || '')} · ${esc((p.productos || []).join(', '))}</option>`).join('');
+  const R = stReglas();
+  const r = await dialog('Ingreso de case al servicio técnico', `
+    <div class="grid2" style="gap:10px">
+      <label class="f">Cliente *<span class="h">Elegí uno agendado o escribí uno nuevo</span><input class="in" id="si-c" list="si-cl" autocomplete="off"><datalist id="si-cl">${cliOpts}</datalist></label>
+      <label class="f">WhatsApp<span class="h">Si es nuevo, con código de país</span><input class="in" id="si-t" inputmode="tel"></label></div>
+    <label class="f" style="margin-top:10px">Qué case trae *<input class="in" id="si-d" placeholder="Ej. Rack 8U con ruedas, case de consola DJM-900"></label>
+    <div class="grid3" style="gap:10px;margin-top:10px">
+      <label class="f">Fabricante<select class="in" id="si-fab">${Object.entries(ST_FAB).map(([k,n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
+      <label class="f">Presupuesto original<span class="h">Si es de LFL</span><input class="in" id="si-p" list="si-pl" placeholder="Ej. LFL-011" autocomplete="off"><datalist id="si-pl">${presOpts}</datalist></label>
+      <label class="f">¿En garantía?<select class="in" id="si-g">${Object.entries(ST_GARV).map(([k,n]) => `<option value="${k}" ${k==='revisar'?'selected':''}>${n}</option>`).join('')}</select></label></div>
+    <label class="f" style="margin-top:10px">Falla o pedido del cliente *<textarea class="in" id="si-f" rows="3" placeholder="Ej. cierre roto, rueda trabada, espuma gastada, mantenimiento general"></textarea></label>
+    <div class="grid2" style="gap:10px;margin-top:10px">
+      <label class="f">Qué deja con el case<span class="h">Llaves, correas, el equipo adentro…</span><input class="in" id="si-a"></label>
+      <label class="f">Fecha de ingreso<input class="in" type="date" id="si-fe" value="${hoyISO()}"></label></div>
+    <p class="small muted" style="margin-bottom:0">Las fotos se agregan después, en la ficha del ingreso.</p>`, 'Registrar ingreso', () => {
+      const cn = $('#si-c').value.trim(), d = $('#si-d').value.trim(), fa = $('#si-f').value.trim();
+      const pn = $('#si-p').value.trim().toUpperCase(); const pres = pn ? S.presupuestos.find(p => String(p.numero).toUpperCase() === pn) : null;
+      if (!cn && !(pres && pres.cliente)) { toast('Indicá el cliente'); return false; }
+      if (!d) { toast('Indicá qué case trae'); return false; }
+      if (!fa) { toast('Indicá la falla o el pedido'); return false; }
+      if (pn && !pres) { toast(`No encuentro el presupuesto ${pn}. Revisalo o dejalo vacío.`); return false; }
+      return {cn, tel:$('#si-t').value.trim(), d, fab:$('#si-fab').value, pres, gar:$('#si-g').value, fa, acc:$('#si-a').value.trim(), fe:$('#si-fe').value || hoyISO()}; });
+  if (!r) return;
+  if (r.fab === 'otro' && R.otros === 'no' && !(await dialog('Case de otro fabricante', 'Según las reglas cargadas, los cases de otros fabricantes <b>no se reciben</b>. ¿Registrar el ingreso igual?', 'Registrar igual'))) return;
+  let cli = null;
+  const cSel = S.clientes.find(c => (c.nombre + (c.empresa ? ' · ' + c.empresa : '')) === r.cn);
+  if (cSel) cli = {clienteId:cSel.id, nombre:cSel.nombre || '', empresa:cSel.empresa || '', telefono:cSel.telefono || '', email:cSel.email || '', tipoDoc:cSel.tipoDoc || 'ruc', documento:cSel.documento || '', razonSocial:cSel.razonSocial || ''};
+  else if (!r.cn && r.pres) cli = clone(r.pres.cliente);
+  else { cli = {nombre:r.cn, empresa:'', telefono:r.tel, email:'', tipoDoc:'ruc', documento:'', razonSocial:''}; const cid = await asegurarCliente(cli); if (cid) cli.clienteId = cid; }
+  if (r.tel && !cli.telefono) cli.telefono = r.tel;
+  const id = await siguienteST();
+  try { await put('servicios', id, {numero:id, fechaIngreso:r.fe, cliente:cli, caseDesc:r.d, fabricante: r.pres ? 'lfl' : r.fab, presOrigen: r.pres ? r.pres.id : '', garantia:r.gar, falla:r.fa, accesorios:r.acc,
+    fotos:[], estado:'ingresado', diagnostico:{lineas:[], horas:'', obs:''}, presupuestoId:null, otIds:[],
+    historial:[{fecha:now(), por:S.me, texto:`Ingreso registrado${r.pres ? ' · case de ' + r.pres.numero : ''}`}], creado:now(), creadoPor:S.me}); } catch(e) { return; }
+  toast(`${id} registrado`); abrirST(id);
+}
+
+function abrirST(id){ S.stId = id; if (S.route !== 'servicio') go('servicio'); dibujarST(); }
+function cerrarST(){ S.stId = null; document.querySelector('.st-ov')?.remove(); }
+function stOrigenHTML(x){
+  if (!x.presOrigen) return '';
+  const p = S.presupuestos.find(y => y.id === x.presOrigen);
+  if (!p) return `<div class="card pad"><h3>Case original</h3><div class="small muted">El presupuesto ${esc(x.presOrigen)} ya no está en el sistema.</div></div>`;
+  const ver = (p.versiones || [])[(p.versiones || []).length - 1] || {};
+  const ots = (S.ots || []).filter(o => o.presupuestoId === p.id);
+  return `<div class="card pad"><div class="row" style="justify-content:space-between"><h3>Case original · <a href="#" onclick="cerrarST();go('presupuestos');openDetail('${esc(p.id)}');return false">${esc(p.numero)}</a></h3>
+      <span class="small muted">${p.cerradoAt ? 'Vendido el ' + fDate(p.cerradoAt) : ''}${ots.length ? ' · entregado ' + (ots.map(o => o.fechaEntrega).filter(Boolean).sort().pop() ? fDate(ots.map(o => o.fechaEntrega).filter(Boolean).sort().pop()) : 'sin fecha') : ''}</span></div>
+    ${(ver.items || []).map(it => `<div style="margin-top:8px"><b>${esc(it.codigo)}</b> ${esc(it.nombre)}${it.medidas ? ` · <span class="num">${esc(it.medidas)}</span>` : ''} · ${esc(it.cantidad)} u
+      ${(it.lineas || []).length ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer">Materiales (${it.lineas.length})</summary><ul style="margin:6px 0 0;padding-left:18px">${it.lineas.map(l => `<li>${esc(l.nombre)}: ${fmtN(l.cant, 2)} ${esc(l.unidad || '')}</li>`).join('')}</ul></details>` : ''}</div>`).join('')}</div>`;
+}
+function stDiagHTML(x, editable){
+  const D = x.diagnostico || {lineas:[]}; const L = D.lineas || [];
+  const rapidos = [['cierre','Cierre'],['bisagra','Bisagra'],['manija','Manija'],['rueda','Rueda'],['esquinero','Esquinero'],['espuma','Espuma'],['forro','Forro'],['placa','Placa'],['perfil','Perfil']].filter(([r]) => matByRol(r));
+  const tot = L.reduce((s,l) => s + (+l.precio || 0) * (+l.cant || 0), 0);
+  return `<div class="card pad"><h3 style="margin-bottom:10px">Diagnóstico</h3>
+    ${editable && rapidos.length ? `<div class="row small" style="gap:6px;margin-bottom:10px">Cambiar: ${rapidos.map(([r,n]) => `<button class="btn sm" onclick="stAddLinea('${r}')">+ ${n}</button>`).join('')}</div>` : ''}
+    ${L.length ? `<table class="lines"><thead><tr><th>Repuesto / material</th><th class="r" style="width:90px">Cant.</th><th class="r hide-m" style="width:110px">Costo</th><th class="r" style="width:110px">Subtotal</th>${editable ? '<th style="width:30px"></th>' : ''}</tr></thead><tbody>
+      ${L.map((l, j) => `<tr><td>${editable ? `<select class="in" onchange="stLineaMat(${j},this.value)">${S.materiales.map(m => `<option value="${esc(m.id)}" ${m.id===l.materialId?'selected':''}>${esc(m.nombre)} (${esc(m.unidad)})</option>`).join('')}</select>` : `${esc(l.nombre)} <span class="muted small">(${esc(l.unidad || '')})</span>`}</td>
+        <td>${editable ? `<input class="in r" type="number" min="0" step="0.01" value="${esc(l.cant)}" onchange="stLineaCant(${j},this.value)">` : `<div class="r num">${fmtN(l.cant, 2)}</div>`}</td>
+        <td class="r num hide-m small">${gs(l.precio)}</td><td class="r num">${gs((+l.precio || 0) * (+l.cant || 0))}</td>${editable ? `<td><button class="x" onclick="stQuitarLinea(${j})">×</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<p class="small muted" style="margin:0 0 8px">${editable ? 'Agregá lo que hay que cambiar con los botones de arriba o con "+ Otro material".' : 'Sin repuestos cargados.'}</p>`}
+    ${editable ? `<button class="btn sm ghost" style="margin-top:6px" onclick="stAddLinea('')">+ Otro material</button>` : ''}
+    <div class="grid2" style="gap:10px;margin-top:12px">
+      <label class="f">Horas de trabajo<input class="in r" type="number" min="0" step="0.25" value="${esc(D.horas ?? '')}" ${editable ? '' : 'disabled'} onchange="stDiag('horas',Math.max(0,pf(this.value)))"></label>
+      <div class="small" style="align-self:end">Costo de repuestos: <b class="num">${gs(tot)}</b></div></div>
+    <label class="f" style="margin-top:10px">Observaciones del diagnóstico<textarea class="in" rows="2" ${editable ? '' : 'disabled'} onchange="stDiag('obs',this.value.trim())">${esc(D.obs || '')}</textarea></label></div>`;
+}
+function dibujarST(){
+  const x = stActual(); const prev = document.querySelector('.st-ov'); const scroll = prev ? prev.querySelector('.drawer').scrollTop : 0;
+  if (!x) { prev?.remove(); return; }
+  const R = stReglas(), final = ['entregado','devuelto'].includes(x.estado), editable = ['ingresado','diagnostico'].includes(x.estado);
+  const pres = x.presupuestoId ? S.presupuestos.find(p => p.id === x.presupuestoId) : null;
+  const ots = (S.ots || []).filter(o => o.servicioId === x.id || (x.otIds || []).includes(o.id));
+  const acts = [];
+  if (x.estado === 'ingresado') acts.push(`<button class="btn pri" onclick="stEstado('diagnostico','Empieza el diagnóstico')">Empezar diagnóstico</button>`);
+  if (x.estado === 'diagnostico') {
+    acts.push(`<button class="btn pri" onclick="presupuestoReparacion()">Generar presupuesto de reparación</button>`);
+    if (x.garantia === 'si' && R.garantia !== 'cotiza') acts.push(`<button class="btn" onclick="repararSinCargo()">Reparar sin cargo (garantía)</button>`); }
+  if (x.estado === 'esperando_aprobacion' && pres && pres.estado === 'perdido') acts.push(`<button class="btn pri" onclick="presupuestoReparacion()">Nuevo presupuesto</button>`);
+  if (x.estado === 'listo') { const pend = ots.find(o => o.estado === 'terminada');
+    acts.push(pend ? `<button class="btn pri" onclick="cerrarST();abrirOT('${esc(pend.id)}')">Entregar al cliente (${esc(pend.id)})</button>` : `<button class="btn pri" onclick="entregarST()">Entregar al cliente</button>`); }
+  if (!final && !['en_reparacion','listo'].includes(x.estado)) acts.push(`<button class="btn bad" onclick="devolverST()">Devolver sin reparar</button>`);
+  const ix = ST_PASOS.indexOf(x.estado); const cli = x.cliente || {}; const tel = String(cli.telefono || '').replace(/\D/g, '');
+  const avisos = [];
+  if (x.garantia === 'si') avisos.push(`En garantía. Regla cargada: <b>${esc(ST_GAR[R.garantia])}</b>${R.garantia === 'caso' ? ' (pendiente de definir con Leo y Limber)' : ''}.`);
+  if (x.fabricante === 'otro') avisos.push(`Case de otro fabricante. Regla cargada: <b>${esc(ST_OTROS[R.otros])}</b>.`);
+  const inner = `<div class="dr-h"><div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div><div class="row" style="gap:10px"><h1>${esc(x.id)}</h1>${stTag(x.estado)}</div>
+        <div class="muted" style="margin-top:4px">${esc(x.caseDesc || '')} · ${esc(cli.nombre || '')}${cli.empresa ? ' · ' + esc(cli.empresa) : ''}${tel ? ` · <a href="https://wa.me/${esc(tel)}" target="_blank" rel="noopener">+${esc(tel)}</a>` : ''}</div></div>
+      <button class="x" style="font-size:26px" onclick="cerrarST()" aria-label="Cerrar">×</button></div>
+    ${x.estado !== 'devuelto' ? `<div class="steps">${ST_PASOS.map((s,i) => `<i class="${i < ix ? 'on' : i === ix ? 'cur' : ''}" title="${STE[s].n}"></i>`).join('')}</div>` : ''}
+    ${acts.length ? `<div class="row" style="margin-top:14px">${acts.join('')}</div>` : ''}</div>
+  <div class="dr-b">
+    ${x.estado === 'devuelto' ? `<div class="note bad">${IC.warn}<div>Devuelto sin reparar el ${fDate(x.fechaEntrega)}: ${esc(x.motivoDevolucion || '')}</div></div>` : ''}
+    ${avisos.length ? `<div class="note warn">${IC.warn}<div>${avisos.join('<br>')}</div></div>` : ''}
+    <div class="card pad"><h3 style="margin-bottom:10px">Ingreso</h3>
+      <div class="grid3" style="gap:10px">
+        <label class="f">Fecha de ingreso<input class="in" type="date" value="${esc(x.fechaIngreso || '')}" ${final ? 'disabled' : ''} onchange="stCampo('fechaIngreso',this.value)"></label>
+        <label class="f">Fabricante<select class="in" ${final ? 'disabled' : ''} onchange="stCampo('fabricante',this.value)">${Object.entries(ST_FAB).map(([k,n]) => `<option value="${k}" ${x.fabricante===k?'selected':''}>${n}</option>`).join('')}</select></label>
+        <label class="f">¿En garantía?<select class="in" ${final ? 'disabled' : ''} onchange="stCampo('garantia',this.value)">${Object.entries(ST_GARV).map(([k,n]) => `<option value="${k}" ${x.garantia===k?'selected':''}>${n}</option>`).join('')}</select></label></div>
+      <label class="f" style="margin-top:10px">Qué case trae<input class="in" value="${esc(x.caseDesc || '')}" ${final ? 'disabled' : ''} onchange="stCampo('caseDesc',this.value.trim())"></label>
+      <label class="f" style="margin-top:10px">Falla o pedido del cliente<textarea class="in" rows="2" ${final ? 'disabled' : ''} onchange="stCampo('falla',this.value.trim())">${esc(x.falla || '')}</textarea></label>
+      <label class="f" style="margin-top:10px">Qué dejó con el case<input class="in" value="${esc(x.accesorios || '')}" ${final ? 'disabled' : ''} onchange="stCampo('accesorios',this.value.trim())"></label>
+      <div style="margin-top:12px"><div class="small" style="font-weight:600;margin-bottom:6px">Fotos al ingresar (${(x.fotos || []).length}/4)</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${(x.fotos || []).map((f, i) => `<div style="position:relative"><img src="${f}" alt="Foto ${i + 1}" style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" onclick="stVerFoto(${i})">${final ? '' : `<button class="x" style="position:absolute;top:2px;right:4px;background:#fff;border-radius:50%" onclick="stQuitarFoto(${i})" aria-label="Quitar foto">×</button>`}</div>`).join('')}
+          ${!final && (x.fotos || []).length < 4 ? `<button class="btn sm" style="height:110px;width:110px" onclick="stSubirFoto()">+ Foto</button>` : ''}</div></div></div>
+    ${stOrigenHTML(x)}
+    ${x.estado !== 'ingresado' ? stDiagHTML(x, editable) : ''}
+    ${pres ? `<div class="card pad"><div class="row" style="justify-content:space-between"><div><h3>Presupuesto de reparación</h3><div class="small muted">${esc(pres.numero)} · ${pres.precioFinal ? gs(pres.precioFinal) : 'sin importe'}</div></div>
+      <div class="row">${estTag(pres.estado, pres.aprobado)}<button class="btn sm" onclick="cerrarST();go('presupuestos');openDetail('${esc(pres.id)}')">Abrir</button></div></div>
+      ${pres.estado === 'perdido' && x.estado === 'esperando_aprobacion' ? `<div class="small" style="margin-top:8px;color:var(--bad)">El cliente no aprobó. Podés hacer un presupuesto nuevo o devolver el case sin reparar.</div>` : ''}</div>` : ''}
+    ${ots.length ? `<div class="card"><div class="pad" style="padding:12px 16px;border-bottom:1px solid var(--line)"><h3>Taller</h3></div><table class="t" style="font-size:13.5px"><tbody>
+      ${ots.map(o => `<tr class="click" onclick="cerrarST();go('ot');abrirOT('${esc(o.id)}')"><td><b>${esc(o.id)}</b>${o.sinCargo ? ' <span class="small muted">sin cargo</span>' : ''}</td><td>${esc(o.descripcion || '')}</td><td>${otTag(o.estado)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="card pad"><h3 style="margin-bottom:12px">Historial</h3><ul class="tl">${[...(x.historial || [])].reverse().map(h => `<li><time>${fDT(h.fecha)} · ${esc(nm(h.por))}</time>${esc(h.texto)}</li>`).join('')}</ul></div>
+    ${S.esAdmin ? `<div>${BTN_DEL(`eliminarST('${esc(x.id)}')`, 'Eliminar ingreso')}</div>` : ''}
+  </div>`;
+  if (prev) { const dr = prev.querySelector('.drawer'); dr.innerHTML = inner; dr.scrollTop = scroll; return; }
+  const ov = document.createElement('div'); ov.className = 'ov st-ov'; ov.onclick = ev => { if (ev.target === ov) cerrarST(); };
+  ov.innerHTML = `<div class="drawer">${inner}</div>`;
+  const d = document.querySelector('.dlg-ov'); d ? document.body.insertBefore(ov, d) : document.body.appendChild(ov);
+}
+async function stCampo(k, v){ const x = stActual(); if (!x) return; await patchST(x.id, {[k]:v}); }
+async function stEstado(k, texto){ const x = stActual(); if (!x) return; await patchST(x.id, {estado:k}, texto || `→ ${STE[k].n}`); }
+async function stDiag(k, v){ const x = stActual(); if (!x) return; await patchST(x.id, {diagnostico:{...(x.diagnostico || {lineas:[]}), [k]:v}}); }
+const stLineaDe = m => ({materialId:m.id, nombre:m.nombre, unidad:m.unidad || '', precio:+m.precio || 0, cant:1});
+async function stAddLinea(rol){ const x = stActual(); if (!x) return; const m = rol ? matByRol(rol) : S.materiales[0]; if (!m) { toast('No hay materiales cargados en Configuración'); return; }
+  const D = clone(x.diagnostico || {lineas:[]}); D.lineas = [...(D.lineas || []), stLineaDe(m)]; await patchST(x.id, {diagnostico:D}); }
+async function stLineaMat(j, id){ const x = stActual(); const m = matById(id); if (!x || !m) return; const D = clone(x.diagnostico); D.lineas[j] = {...stLineaDe(m), cant:D.lineas[j].cant}; await patchST(x.id, {diagnostico:D}); }
+async function stLineaCant(j, v){ const x = stActual(); if (!x) return; const D = clone(x.diagnostico); D.lineas[j].cant = Math.max(0, pf(v)); await patchST(x.id, {diagnostico:D}); }
+async function stQuitarLinea(j){ const x = stActual(); if (!x) return; const D = clone(x.diagnostico); D.lineas.splice(j, 1); await patchST(x.id, {diagnostico:D}); }
+function stSubirFoto(){ const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => { const f = inp.files && inp.files[0]; const x = stActual(); if (!f || !x) return;
+    try { const img = await achicarImagen(f, 900, 0.6); await patchST(x.id, {fotos:[...(x.fotos || []), img].slice(0, 4)}, 'Foto agregada'); } catch(e) { toast(e.message); } };
+  inp.click(); }
+async function stQuitarFoto(i){ const x = stActual(); if (!x) return; if (!(await dialog('Quitar foto', '¿Quitar esta foto del ingreso?', 'Quitar'))) return; const F = (x.fotos || []).slice(); F.splice(i, 1); await patchST(x.id, {fotos:F}, 'Foto quitada'); }
+function stVerFoto(i){ const x = stActual(); if (!x || !(x.fotos || [])[i]) return; dialog(`${x.id} · foto ${i + 1}`, `<img src="${x.fotos[i]}" alt="" style="width:100%;border-radius:8px">`, 'Cerrar'); }
+
+function stNotaEditor(d){
+  const x = (S.servicios || []).find(y => y.id === d.servicioId) || {}; const R = stReglas();
+  return `<div class="note info" style="margin-bottom:14px">${IC.info}<div><b>Presupuesto de reparación · ${esc(d.servicioId)}</b>${x.caseDesc ? ' · ' + esc(x.caseDesc) : ''}.
+    Margen sugerido: <b>${esc(stMargen())}%</b> (${R.margen !== '' && R.margen != null ? 'regla de servicio técnico' : 'margen objetivo; la regla de reparación está pendiente de definir'}).
+    ${x.garantia === 'si' ? '<br>El case figura <b>en garantía</b>: revisá si corresponde cobrar.' : ''}${x.fabricante === 'otro' ? '<br>Case de otro fabricante.' : ''}</div></div>`;
+}
+async function presupuestoReparacion(){
+  const x = stActual(); if (!x) return; const D = x.diagnostico || {};
+  if (!(D.lineas || []).length && !(+D.horas)) { toast('Cargá en el diagnóstico los repuestos o las horas de trabajo'); return; }
+  const pres = x.presupuestoId && S.presupuestos.find(p => p.id === x.presupuestoId);
+  if (pres && pres.estado !== 'perdido') { cerrarST(); go('presupuestos'); openDetail(pres.id); return; }
+  S.editId = null; newDraft();
+  S.draft.cliente = {nombre:'', telefono:'', empresa:'', email:'', tipoDoc:'ruc', documento:'', razonSocial:'', ...clone(x.cliente || {})};
+  S.draft.servicioId = x.id; S.draft.margen = stMargen(); delete S.draft._margenDef;
+  const orig = x.presOrigen ? S.presupuestos.find(p => p.id === x.presOrigen) : null;
+  S.draft.items = [{id:uid(), tipo:'reparacion', codigo:'Reparación', nombre:`Reparación de ${x.caseDesc || 'case'}`, medidas:'', cantidad:1, horas:+D.horas || 0,
+    funcion:[x.falla, D.obs].filter(Boolean).join('. '),
+    lineas:(D.lineas || []).map(l => { const m = matById(l.materialId) || {}; return {materialId:l.materialId, nombre:m.nombre || l.nombre, unidad:m.unidad || l.unidad || '', precio:+m.precio || +l.precio || 0, cant:+l.cant || 0}; })}];
+  S.draft.notas = `Reparación del case ingresado el ${fDate(x.fechaIngreso)} (${x.id})${orig ? `, fabricado por LFL (${orig.numero})` : ''}.`;
+  cerrarST(); go('nuevo');
+}
+async function repararSinCargo(){
+  const x = stActual(); if (!x) return; const D = x.diagnostico || {};
+  if (!(await dialog('Reparar sin cargo (garantía)', `Se genera una OT de reparación sin presupuesto ni factura, con los repuestos y horas del diagnóstico. El costo queda registrado en la OT.${stReglas().garantia === 'caso' ? `<div class="note warn" style="margin-top:10px">${IC.warn}<div>La regla de garantía todavía no está definida: confirmá con un socio antes de seguir.</div></div>` : ''}`, 'Generar OT sin cargo'))) return;
+  const Pp = P(); const desp = 1 + (+Pp.desperdicioPct || 0) / 100; const horasEst = +D.horas || 0;
+  const gh = (+Pp.horasProductivasMes || 0) ? (+Pp.gastosMensuales || 0) / +Pp.horasProductivasMes : 0;
+  const matEst = (D.lineas || []).reduce((s,l) => s + (+l.precio || 0) * (+l.cant || 0), 0) * desp;
+  let id; try { id = await siguienteOT(); } catch(e) { return; }
+  try { await put('ots', id, {numero:id, tipo:'reparacion', servicioId:x.id, sinCargo:true, presupuestoId:null, presNum:'', renglon:1, clienteId:(x.cliente || {}).clienteId || null, cliente:(x.cliente || {}).nombre || '',
+      productoId:null, codigo:'Reparación', descripcion:`Reparación de ${x.caseDesc || 'case'} (garantía)`, cantidad:1, espec:null, diseno:null,
+      materiales:(D.lineas || []).filter(l => l.materialId).map(l => ({materialId:l.materialId, requerido:Math.round((+l.cant || 0) * desp * 100) / 100})),
+      etapas:ETAPAS_REPARACION.map(e => ({n:e.n, horasEst:Math.round(horasEst * e.p) / 100, horasReales:0, hecha:false})), horasEst, estado:'planificada', prioridad:2, fechaPrometida:'',
+      costoEst:{mat:Math.round(matEst), mo:Math.round(horasEst * (+Pp.tarifaHora || 0)), gf:Math.round(horasEst * gh)}, precio:0, margenCotizado:null,
+      calidad:null, historial:[{fecha:now(), por:S.me, texto:`Generada sin cargo (garantía) desde ${x.id}`}], creado:now(), creadoPor:S.me});
+    await patchST(x.id, {otIds:[...(x.otIds || []), id], estado:'en_reparacion'}, `Garantía sin cargo: ${id} al taller`); toast(`${id} generada`); } catch(e) { toast(e.message || 'No se pudo generar la OT'); }
+}
+async function entregarST(){ const x = stActual(); if (!x) return;
+  const f = await dialog('Entregar al cliente', `<label class="f" style="max-width:200px">Fecha<input class="in" type="date" id="se-f" value="${hoyISO()}"></label>`, 'Registrar entrega', () => $('#se-f').value || hoyISO());
+  if (!f) return; await patchST(x.id, {estado:'entregado', fechaEntrega:f}, 'Entregado al cliente'); }
+async function devolverST(){ const x = stActual(); if (!x) return;
+  const r = await dialog('Devolver sin reparar', `<label class="f">Motivo *<select class="in" id="sd-m"><option value="">Elegir…</option><option>El cliente no aprobó el presupuesto</option><option>No tiene reparación</option><option>No se reciben cases de otros fabricantes</option><option>El cliente lo retiró antes</option><option>Otro</option></select></label>
+    <label class="f" style="margin-top:10px">Detalle<input class="in" id="sd-d"></label><label class="f" style="margin-top:10px;max-width:200px">Fecha de devolución<input class="in" type="date" id="sd-f" value="${hoyISO()}"></label>`, 'Registrar devolución', () => {
+      const m = $('#sd-m').value; if (!m) { toast('Elegí un motivo'); return false; } return {m: m + ($('#sd-d').value.trim() ? ': ' + $('#sd-d').value.trim() : ''), f:$('#sd-f').value || hoyISO()}; });
+  if (!r) return; await patchST(x.id, {estado:'devuelto', motivoDevolucion:r.m, fechaEntrega:r.f}, `Devuelto sin reparar: ${r.m}`); }
+async function eliminarST(id){ const x = (S.servicios || []).find(y => y.id === id); if (!x) return;
+  if (await eliminarRegistros(`Eliminar ${id}`, {col:'servicios', id, txt:`${id} · ${x.caseDesc || ''}`}, [], 'El presupuesto y las OT vinculadas no se borran.')) cerrarST(); }
+
 /* ---------- ÓRDENES DE TRABAJO ---------- */
 const OT_EST = [
   {k:'diseno', n:'Diseño', c:'#7a4fc4', bg:'#f1ebfb'}, {k:'planificada', n:'Planificada', c:'#55534f', bg:'var(--neutral-soft)'},
@@ -3921,11 +4199,11 @@ async function generarOTs(p, fechaPrometida){
   const tarifa = +(ver.params && ver.params.tarifaHora) || 0, gh = (+(ver.params && ver.params.horasProductivasMes) || 0) ? (+ver.params.gastosMensuales || 0) / +ver.params.horasProductivasMes : 0;
   const ids = [];
   for (let i = 0; i < ver.items.length; i++) {
-    const it = ver.items[i]; const q = +it.cantidad || 1; const medida = it.tipo === 'medida';
+    const it = ver.items[i]; const q = +it.cantidad || 1; const medida = it.tipo === 'medida'; const repara = it.tipo === 'reparacion';
     const horasEst = (+it.horas || 0) * q; const id = await siguienteOT();
-    const etapas = [...(medida ? [{n:'Diseño y plano', p:0}] : []), ...R.etapas].map(e => ({n:e.n, horasEst: Math.round(horasEst * (+e.p || 0)) / 100, horasReales:0, hecha:false}));
+    const etapas = (repara ? ETAPAS_REPARACION : [...(medida ? [{n:'Diseño y plano', p:0}] : []), ...R.etapas]).map(e => ({n:e.n, horasEst: Math.round(horasEst * (+e.p || 0)) / 100, horasReales:0, hecha:false}));
     const matEst = (it.lineas || []).reduce((s,l) => s + (+l.precio || 0) * (+l.cant || 0), 0) * q * desp;
-    await put('ots', id, {numero:id, tipo: medida ? 'a_medida' : 'estandar', presupuestoId:p.id, presNum:p.numero, renglon:i + 1, clienteId:(p.cliente || {}).clienteId || null, cliente:(p.cliente || {}).nombre || '',
+    await put('ots', id, {numero:id, tipo: repara ? 'reparacion' : medida ? 'a_medida' : 'estandar', ...(repara && p.servicioId ? {servicioId:p.servicioId} : {}), presupuestoId:p.id, presNum:p.numero, renglon:i + 1, clienteId:(p.cliente || {}).clienteId || null, cliente:(p.cliente || {}).nombre || '',
       productoId: it.productoId || null, codigo:it.codigo, descripcion: it.nombre + (it.medidas ? ` (${it.medidas})` : ''), cantidad:q,
       espec: medida ? {...(it.espec || {}), l:+(it.dims || {}).l || 0, a:+(it.dims || {}).a || 0, h:+(it.dims || {}).h || 0} : null,
       diseno: it.diseno && it.diseno.modo === 'imagen' && it.diseno.img ? {modo:'imagen', img:it.diseno.img} : it.diseno && it.diseno.modo === 'ninguno' ? null : medida ? {modo:'auto'} : null,
@@ -3965,8 +4243,8 @@ function viewOT(){
     ${buscador('ot', 'Buscar OT, cliente o producto', 300)}</div>
   ${loadingOr(`<div class="card">${L.length ? `<table class="t"><thead><tr><th>OT</th><th>Producto</th><th class="hide-m">Cliente</th><th class="r hide-m">Avance</th><th>Prometida</th><th>Estado</th></tr></thead><tbody>
     ${L.map(o => { const et = o.etapas || []; const av = et.length ? et.filter(e => e.hecha).length / et.length : 0;
-      return `<tr class="click" onclick="abrirOT('${esc(o.id)}')"><td><b>${esc(o.id)}</b><div class="small muted">${o.presNum ? esc(o.presNum) + ' · r' + o.renglon : 'Para stock'}</div></td>
-        <td>${o.tipo === 'a_medida' ? '<span class="tag" style="background:#f1ebfb;color:#7a4fc4;padding:0 6px">A medida</span> ' : esc(o.codigo || '') + ' '}${esc(o.descripcion || '')}<div class="small muted">${o.cantidad} u</div></td>
+      return `<tr class="click" onclick="abrirOT('${esc(o.id)}')"><td><b>${esc(o.id)}</b><div class="small muted">${o.presNum ? esc(o.presNum) + ' · r' + o.renglon + (o.servicioId ? ' · ' + esc(o.servicioId) : '') : o.servicioId ? 'Reparación ' + esc(o.servicioId) : 'Para stock'}</div></td>
+        <td>${o.tipo === 'a_medida' ? '<span class="tag" style="background:#f1ebfb;color:#7a4fc4;padding:0 6px">A medida</span> ' : o.tipo === 'reparacion' ? '<span class="tag" style="background:#fff4e6;color:#b3541e;padding:0 6px">Reparación</span> ' : esc(o.codigo || '') + ' '}${esc(o.descripcion || '')}<div class="small muted">${o.cantidad} u</div></td>
         <td class="hide-m">${esc(o.cliente || '—')}</td><td class="r hide-m"><div class="tr" style="height:8px;background:#f0eeea;border-radius:4px;width:80px;display:inline-block;vertical-align:middle"><div style="height:100%;width:${av*100}%;background:var(--ink2);border-radius:4px"></div></div> <span class="small">${pct(av, 0)}</span></td>
         <td class="small" style="color:${otAtrasada(o) ? 'var(--bad)' : 'inherit'}">${o.fechaPrometida ? fDate(o.fechaPrometida) : '—'}${otAtrasada(o) ? ' ⚠' : ''}</td><td>${otTag(o.estado)}</td></tr>`; }).join('')}
   </tbody></table>` : '<div class="empty"><b>Sin órdenes de trabajo</b>Se generan solas cuando el cliente aprueba un presupuesto.</div>'}</div>`)}`;
@@ -3978,7 +4256,7 @@ function dibujarOT(){
   if (!o) { prev?.remove(); return; }
   const {st, costoRef} = motorStock(); const cons = consumoOT(o.id);
   const editable = ['diseno','planificada'].includes(o.estado);
-  const pasos = o.tipo === 'a_medida' ? ['diseno','planificada','en_produccion','calidad','terminada','entregada','cerrada'] : ['planificada','en_produccion','calidad','terminada', ...(o.presupuestoId ? ['entregada'] : []), 'cerrada'];
+  const pasos = o.tipo === 'a_medida' ? ['diseno','planificada','en_produccion','calidad','terminada','entregada','cerrada'] : ['planificada','en_produccion','calidad','terminada', ...(o.presupuestoId || o.servicioId ? ['entregada'] : []), 'cerrada'];
   const ix = pasos.indexOf(o.estado);
   const acts = [];
   if (o.estado === 'diseno') acts.push(`<button class="btn pri" onclick="aprobarPlano()">Plano aprobado por el cliente</button>`);
@@ -3986,8 +4264,8 @@ function dibujarOT(){
     if (o.productoId && stockDe(st, 'p:' + o.productoId) >= o.cantidad && o.presupuestoId) acts.push(`<button class="btn" onclick="entregarDesdeStock()">Entregar desde stock</button>`); }
   if (o.estado === 'en_produccion') acts.push(`<button class="btn" onclick="entregarMateriales()">Entregar materiales</button>`, `<button class="btn" onclick="devolverMateriales()">Devolver sobrante</button>`, `<button class="btn pri" onclick="aCalidad()">Pasar a control de calidad</button>`);
   if (o.estado === 'calidad') acts.push(`<button class="btn pri" onclick="controlCalidad()">Registrar control final</button>`);
-  if (o.estado === 'terminada' && o.presupuestoId) acts.push(`<button class="btn pri" onclick="entregarCliente()">Entregar al cliente</button>`);
-  if ((o.estado === 'entregada') || (o.estado === 'terminada' && !o.presupuestoId)) acts.push(`<button class="btn ok" onclick="cerrarOT()">Cerrar OT y calcular costo real</button>`);
+  if (o.estado === 'terminada' && (o.presupuestoId || o.servicioId)) acts.push(`<button class="btn pri" onclick="entregarCliente()">Entregar al cliente</button>`);
+  if ((o.estado === 'entregada') || (o.estado === 'terminada' && !o.presupuestoId && !o.servicioId)) acts.push(`<button class="btn ok" onclick="cerrarOT()">Cerrar OT y calcular costo real</button>`);
   if (['entregada','cerrada'].includes(o.estado) && o.fechaEntrega) acts.push(`<button class="btn" onclick="pdfEntrega(${o.presupuestoId ? `'${esc(o.presupuestoId)}'` : 'null'},'${esc(o.id)}')">Constancia de entrega</button>`);
   if (['diseno','planificada','en_produccion','calidad'].includes(o.estado)) acts.push(`<button class="btn bad" onclick="anularOT()">Anular</button>`);
   const e = o.espec || {};
@@ -3996,7 +4274,7 @@ function dibujarOT(){
   const horasReal = (o.etapas || []).reduce((s,x) => s + (+x.horasReales || 0), 0);
   const inner = `<div class="dr-h"><div class="row" style="justify-content:space-between;align-items:flex-start">
       <div><div class="row" style="gap:10px"><h1>${esc(o.id)}</h1>${otTag(o.estado)}${otAtrasada(o) ? '<span class="tag" style="background:var(--bad-soft);color:var(--bad)">Atrasada</span>' : ''}</div>
-        <div class="muted" style="margin-top:4px">${o.tipo === 'a_medida' ? '' : esc(o.codigo || '') + ' '}${esc(o.descripcion || '')} · <b>${o.cantidad} u</b> · ${o.presNum ? `${esc(o.cliente)} · <a href="#" onclick="cerrarOTDet();go('presupuestos');openDetail('${esc(o.presupuestoId)}');return false">${esc(o.presNum)}</a>` : 'Para stock'}</div></div>
+        <div class="muted" style="margin-top:4px">${o.tipo === 'a_medida' ? '' : esc(o.codigo || '') + ' '}${esc(o.descripcion || '')} · <b>${o.cantidad} u</b> · ${o.presNum ? `${esc(o.cliente)} · <a href="#" onclick="cerrarOTDet();go('presupuestos');openDetail('${esc(o.presupuestoId)}');return false">${esc(o.presNum)}</a>` : o.servicioId ? esc(o.cliente) : 'Para stock'}${o.servicioId ? ` · <a href="#" onclick="cerrarOTDet();abrirST('${esc(o.servicioId)}');return false">Reparación ${esc(o.servicioId)}</a>` : ''}</div></div>
       <button class="x" style="font-size:26px" onclick="cerrarOTDet()">×</button></div>
     ${o.estado !== 'anulada' ? `<div class="steps">${pasos.map((s,i) => `<i class="${i < ix ? 'on' : i === ix ? 'cur' : ''}" title="${OTE[s].n}"></i>`).join('')}</div>` : ''}
     ${acts.length ? `<div class="row" style="margin-top:14px">${acts.join('')}</div>` : ''}</div>
@@ -4114,15 +4392,17 @@ async function controlCalidad(){ const o = otActual(); if (!o) return; const ite
   if (!r) return;
   const cal = {...r, por:S.me, fecha:now()};
   if (r.resultado === 'rechazado') { await patchOT(o.id, {estado:'en_produccion', calidad:cal, retrabajos:(o.retrabajos || 0) + 1}, `Control rechazado: ${r.obs} → retrabajo`); return; }
-  const item = o.tipo === 'a_medida' ? 'o:' + o.id : 'p:' + o.productoId;
+  const item = otItemStock(o);
   const series = Array.from({length:o.cantidad}, (_, i) => `${o.id}-${String(i + 1).padStart(2, '0')}`);
   try { await guardarStockMov({tipo:'produccion', fecha:hoyISO(), otId:o.id, lineas:[{item, cant:o.cantidad}]});
     const et = (o.etapas || []).map(x => /control final|embalaje/i.test(x.n) ? {...x, hecha:true} : x);
-    await patchOT(o.id, {estado:'terminada', calidad:cal, series, etapas:et, finReal:now()}, `Control ${r.resultado === 'observado' ? 'aprobado con observación' : 'aprobado'} → Terminada; ${o.cantidad} u ingresan a stock`); } catch(e) { toast(e.message); } }
-async function entregarCliente(){ const o = otActual(); if (!o) return; const item = o.tipo === 'a_medida' ? 'o:' + o.id : 'p:' + o.productoId;
+    await patchOT(o.id, {estado:'terminada', calidad:cal, series, etapas:et, finReal:now()}, `Control ${r.resultado === 'observado' ? 'aprobado con observación' : 'aprobado'} → Terminada; ${o.cantidad} u ingresan a stock`);
+    if (o.servicioId) await stDesdeOT(o.servicioId, 'listo', `${o.id} terminada: listo para retirar`); } catch(e) { toast(e.message); } }
+async function entregarCliente(){ const o = otActual(); if (!o) return; const item = otItemStock(o);
   const r = await dialog('Entregar al cliente', `Sale del stock ${o.cantidad} u de ${esc(o.codigo || '')} ${esc(o.descripcion || '')} para ${esc(o.cliente)}.<label class="f" style="margin-top:10px;max-width:200px">Fecha<input class="in" type="date" id="ec-f" value="${hoyISO()}"></label>`, 'Registrar entrega', () => $('#ec-f').value);
   if (!r) return;
-  try { await guardarStockMov({tipo:'entrega', fecha:r, otId:o.id, presId:o.presupuestoId, lineas:[{item, cant:o.cantidad}]}); await patchOT(o.id, {estado:'entregada', fechaEntrega:r}, 'Entregada al cliente'); } catch(e) { toast(e.message); return; }
+  try { await guardarStockMov({tipo:'entrega', fecha:r, otId:o.id, presId:o.presupuestoId, lineas:[{item, cant:o.cantidad}]}); await patchOT(o.id, {estado:'entregada', fechaEntrega:r}, 'Entregada al cliente');
+    if (o.servicioId) await stDesdeOT(o.servicioId, 'entregado', `${o.id} entregada al cliente`, {fechaEntrega:r}); } catch(e) { toast(e.message); return; }
   if (await dialog('Constancia de entrega', '¿Generar la constancia de entrega en PDF para que firme el cliente?', 'Generar')) pdfEntrega(o.presupuestoId, o.id); }
 async function entregarDesdeStock(){ const o = otActual(); if (!o) return;
   if (!(await dialog('Entregar desde stock', `Hay stock del producto: se entrega sin fabricar. La OT pasa a "Entregada".<label class="f" style="margin-top:10px;max-width:200px">Fecha<input class="in" type="date" id="es-f" value="${hoyISO()}"></label>`, 'Entregar'))) return;
@@ -4532,9 +4812,9 @@ function avisoMensajeWA(m){
 }
 
 /* ---------- respaldo ---------- */
-const COLS_RESPALDO = ['wachats','wamsgs','presupuestos','clientes','materiales','productos','plan','fondos','proveedores','compras','ordenes','movimientos','asientos','stockajustes','ots','stockmovs'];
+const COLS_RESPALDO = ['wachats','wamsgs','presupuestos','clientes','materiales','productos','plan','fondos','proveedores','compras','ordenes','movimientos','asientos','stockajustes','ots','stockmovs','servicios'];
 function respaldoJSON(){
-  const d = {app:'LFL Gestión', generado:now(), por:nm(S.me), config:{params:S.params, reglas:S.reglas, cierres:S.cierres}};
+  const d = {app:'LFL Gestión', generado:now(), por:nm(S.me), config:{params:S.params, reglas:S.reglas, cierres:S.cierres, servtec:S.servtec}};
   COLS_RESPALDO.forEach(c => d[c] = S[c] || []); d.facturas = S.facturas || [];
   const blob = new Blob([JSON.stringify(d, null, 1)], {type:'application/json'}); const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = `respaldo_LFL_${hoyISO()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
