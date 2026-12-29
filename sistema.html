@@ -2033,6 +2033,31 @@ function planCuentas(){
   (S.plan || []).forEach(d => { const k = d.codigo || d.id; m.set(k, {...(m.get(k) || {}), ...d, codigo:k}); });
   return [...m.values()].filter(c => !c.inactiva).sort((a,b) => a.codigo.localeCompare(b.codigo, undefined, {numeric:true}));
 }
+/* --- Tipo de gasto (detalle dentro de una cuenta, p. ej. gastos menores) --- */
+const TIPOS_GASTO_BASE = ['Útiles de oficina', 'Repuestos', 'Limpieza', 'Herramientas menores', 'Insumos de fábrica'];
+function tiposGasto(){ // lista base + los que ya se usaron en órdenes de pago
+  const usados = (S.ordenes || []).map(o => String(o.tipoGasto || '').trim()).filter(Boolean);
+  const vistos = new Set(); return [...TIPOS_GASTO_BASE, ...usados].filter(t => { const k = t.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
+}
+const esCtaMenores = cod => /menores/i.test(nombreCta(cod || ''));
+const pideTipoGasto = cod => /^(5|6)\./.test(cod || '');
+function opTipoGastoUI(){ // muestra/oculta el campo según la cuenta elegida en la orden de pago
+  const cta = (document.getElementById('op-cta') || {}).value, w = document.getElementById('op-tg-w'); if (!w) return;
+  w.style.display = pideTipoGasto(cta) ? '' : 'none';
+  const h = document.getElementById('op-tg-h'); if (h) h.textContent = esCtaMenores(cta) ? 'Obligatorio en gastos menores' : 'Opcional · para ver después en qué se va';
+  const sel = document.getElementById('op-tg'), otro = document.getElementById('op-tg-o'); if (sel && otro) otro.style.display = sel.value === '__otro' ? '' : 'none';
+}
+async function nuevaCtaDesdeOP(){ // socio crea una cuenta sin salir de la orden de pago
+  const r = await editarCta(null, '6.1'); if (!r) return;
+  const sel = document.getElementById('op-cta'); if (!sel) return;
+  const ctas = planCuentas().filter(c => esImputable(c.codigo) && /^(5|6|2|3\.1\.03|1\.2)/.test(c.codigo));
+  sel.innerHTML = ctas.map(c => `<option value="${c.codigo}" ${c.codigo === r.codigo ? 'selected' : ''}>${c.codigo} ${esc(c.nombre)}</option>`).join('');
+  opTipoGastoUI(); toast(`Cuenta ${r.codigo} creada`);
+}
+function siguienteCodigo(pref){ // próximo código libre, ej. 6.1 → 6.1.12
+  const n = planCuentas().filter(c => c.codigo.startsWith(pref + '.') && esImputable(c.codigo)).reduce((m, c) => Math.max(m, +c.codigo.split('.')[2] || 0), 0);
+  return pref + '.' + String(n + 1).padStart(2, '0');
+}
 function nombreCta(cod){ const c = planCuentas().find(x => x.codigo === cod); return c ? c.nombre : cod; }
 function claseCta(cod){
   if (cod.startsWith('1')) return 'activo'; if (cod.startsWith('2')) return 'pasivo'; if (cod.startsWith('3')) return 'patrimonio';
@@ -2313,7 +2338,7 @@ async function exportarMovsPDF(){
 function tablaOP(L){
   return `<table class="t"><thead><tr><th>OP</th><th>Beneficiario / concepto</th><th class="r">Monto</th><th>Estado</th><th></th></tr></thead><tbody>
   ${L.map(o => `<tr><td><b>${esc(o.id)}</b><div class="small muted">${fDate(o.fecha)} · ${esc(nm(o.creadoPor))}</div></td>
-    <td>${esc(o.beneficiario)}<div class="small muted">${esc(o.concepto || '')} · ${o.destino && o.destino.tipo === 'compra' ? 'Paga compra registrada' : esc(nombreCta(o.destino && o.destino.cuenta))}</div></td>
+    <td>${esc(o.beneficiario)}<div class="small muted">${esc(o.concepto || '')} · ${o.destino && o.destino.tipo === 'compra' ? 'Paga compra registrada' : esc(nombreCta(o.destino && o.destino.cuenta)) + (o.tipoGasto ? ' · ' + esc(o.tipoGasto) : '')}</div></td>
     <td class="r num"><b>${o.moneda === 'USD' ? 'USD ' + fmtN(o.montoUSD, 2) : gs(o.monto)}</b>${o.moneda === 'USD' ? `<div class="small muted">≈ ${gs(o.monto)}</div>` : ''}</td><td>${opTag(o)}</td>
     <td class="r" style="white-space:nowrap">${o.estado === 'pendiente' && S.apruebaOP ? `<button class="btn sm ok" onclick="decidirOP('${esc(o.id)}','aprobada')">Aprobar</button><button class="btn sm bad" onclick="decidirOP('${esc(o.id)}','rechazada')">Rechazar</button>` : ''}
       ${o.estado === 'aprobada' ? `<button class="btn sm pri" onclick="pagarOP('${esc(o.id)}')">Pagar</button>` : ''}
@@ -2397,12 +2422,15 @@ async function nuevaOP(compraId){
   const comp = compraId && (S.compras || []).find(c => c.id === compraId);
   const pendientes = (S.compras || []).filter(c => !c.anulada && saldoCompra(c).saldo > 0 && !(S.ordenes || []).some(o => o.destino && o.destino.compraId === c.id && ['pendiente','aprobada'].includes(o.estado)));
   const ctas = planCuentas().filter(c => esImputable(c.codigo) && /^(5|6|2|3\.1\.03|1\.2)/.test(c.codigo));
+  setTimeout(opTipoGastoUI, 0);
   const r = await dialog('Nueva orden de pago', `<div style="display:flex;flex-direction:column;gap:10px">
     ${esSupa() && !comp ? `<div class="note" style="font-size:13px;align-items:center">🧾<div>¿Tenés la factura? <a href="#" onclick="this.closest('.dlg-ov').querySelector('[data-c]').click();compraConFactura();return false"><b>Adjuntala y se completa sola</b></a>: se registra la compra con su IVA crédito y la orden de pago sale por el total.</div></div>` : ''}
     <label class="f">Qué se paga<select class="in" id="op-t" onchange="document.getElementById('op-cp').style.display=this.value==='compra'?'':'none';document.getElementById('op-ct').style.display=this.value==='cuenta'?'':'none'">
       <option value="compra" ${comp || pendientes.length ? 'selected' : ''}>Una compra registrada (factura de proveedor)</option><option value="cuenta" ${!comp && !pendientes.length ? 'selected' : ''}>Un gasto u otro pago (sueldo, retiro, impuesto…)</option></select></label>
     <div id="op-cp" ${comp || pendientes.length ? '' : 'style="display:none"'}><label class="f">Compra<select class="in" id="op-c" onchange="const o=this.selectedOptions[0];if(o&&o.dataset.s){document.getElementById('op-m').value=o.dataset.s;document.getElementById('op-b').value=o.dataset.p;const u=!!o.dataset.usd;document.getElementById('op-mon').value=u?'USD':'PYG';document.getElementById('op-usd').style.display=u?'':'none';if(u){document.getElementById('op-mu').value=o.dataset.usd;document.getElementById('op-tc').value=o.dataset.tc}}"><option value="">— Elegir —</option>${[...(comp ? [comp] : []), ...pendientes.filter(c => c !== comp)].map(c => { const sc = saldoCompra(c); return `<option value="${esc(c.id)}" data-s="${sc.saldo}" data-p="${esc(provNombre(c.proveedorId))}" data-usd="${sc.usd ? sc.saldoUSD : ''}" data-tc="${c.tc || ''}" ${comp===c?'selected':''}>${esc(provNombre(c.proveedorId))} · Fact. ${esc(c.numeroFactura || 's/n')} · saldo ${sc.usd ? 'USD ' + fmtN(sc.saldoUSD, 2) : gs(sc.saldo)}</option>`; }).join('')}</select></label></div>
-    <div id="op-ct" ${comp || pendientes.length ? 'style="display:none"' : ''}><label class="f">Cuenta (a qué corresponde)<select class="in" id="op-cta">${ctas.map(c => `<option value="${c.codigo}" ${c.codigo==='6.1.09'?'selected':''}>${c.codigo} ${esc(c.nombre)}</option>`).join('')}</select></label>
+    <div id="op-ct" ${comp || pendientes.length ? 'style="display:none"' : ''}><label class="f">Cuenta (a qué corresponde)${S.canAdmin ? `<span class="h"><a href="#" onclick="nuevaCtaDesdeOP();return false"><b>+ Nueva cuenta</b></a></span>` : ''}<select class="in" id="op-cta" onchange="opTipoGastoUI()">${ctas.map(c => `<option value="${c.codigo}" ${c.codigo==='6.1.09'?'selected':''}>${c.codigo} ${esc(c.nombre)}</option>`).join('')}</select></label>
+      <div id="op-tg-w" style="margin-top:10px"><label class="f">Tipo de gasto<span class="h" id="op-tg-h">Opcional · para ver después en qué se va</span><select class="in" id="op-tg" onchange="opTipoGastoUI()"><option value="">—</option>${tiposGasto().map(t => `<option>${esc(t)}</option>`).join('')}<option value="__otro">Otro (escribir)…</option></select></label>
+        <input class="in" id="op-tg-o" placeholder="Ej. cartuchos de impresora" style="display:none;margin-top:6px" maxlength="40"></div>
       <p class="small muted" style="margin:4px 0 0">Si el pago tiene factura con IVA, conviene registrar primero la compra en Contabilidad para descontar el IVA crédito.</p></div>
     <div class="grid2"><label class="f">Beneficiario *<input class="in" id="op-b" value="${esc(comp ? provNombre(comp.proveedorId) : '')}"></label><label class="f">Monto ₲ *<span class="h" id="op-mh"></span><input class="in r" type="number" id="op-m" value="${comp ? saldoCompra(comp).saldo : ''}"></label></div>
     <div class="grid3"><label class="f">Moneda del pago<select class="in" id="op-mon" onchange="document.getElementById('op-usd').style.display=this.value==='USD'?'':'none'"><option value="PYG">Guaraníes</option><option value="USD" ${comp && comp.moneda === 'USD' ? 'selected' : ''}>Dólares (USD)</option></select></label></div>
@@ -2414,12 +2442,15 @@ async function nuevaOP(compraId){
       const t = $('#op-t').value, m = Math.round(pf($('#op-m').value)), b = $('#op-b').value.trim(), co = $('#op-co').value.trim();
       if (t === 'compra' && !$('#op-c').value) { toast('Elegí la compra'); return false; }
       if (!(m > 0) || !b || !co) { toast('Completá beneficiario, monto y concepto'); return false; }
+      const ctaSel = $('#op-cta').value, tgSel = $('#op-tg').value, tg = t === 'cuenta' && pideTipoGasto(ctaSel) ? (tgSel === '__otro' ? $('#op-tg-o').value.trim() : tgSel) : '';
+      if (t === 'cuenta' && tgSel === '__otro' && !tg) { toast('Escribí el tipo de gasto'); return false; }
+      if (t === 'cuenta' && esCtaMenores(ctaSel) && !tg) { toast('Elegí el tipo de gasto'); return false; }
       const usd = $('#op-mon').value === 'USD', mu = Math.round(pf($('#op-mu').value) * 100) / 100, tce = pf($('#op-tc').value);
       if (usd && !(mu > 0 && tce > 0)) { toast('Completá monto en USD y tipo de cambio'); return false; }
       if (t === 'compra') { const c = (S.compras || []).find(x => x.id === $('#op-c').value); const sc = c && saldoCompra(c);
         if (c && c.moneda === 'USD' && !usd) { toast('Esa compra es en dólares: elegí moneda USD'); return false; }
         if (c && sc.usd ? mu > sc.saldoUSD + 0.001 : (c && m > sc.saldo)) { toast('El monto supera el saldo de la compra'); return false; } }
-      return {...(usd ? {moneda:'USD', montoUSD:mu, tcEstimado:tce} : {}), destino: t === 'compra' ? {tipo:'compra', compraId:$('#op-c').value} : {tipo:'cuenta', cuenta:$('#op-cta').value}, monto: usd ? Math.round(mu * tce) : m, beneficiario:b, concepto:co, fondoSugerido:$('#op-f').value}; });
+      return {...(usd ? {moneda:'USD', montoUSD:mu, tcEstimado:tce} : {}), destino: t === 'compra' ? {tipo:'compra', compraId:$('#op-c').value} : {tipo:'cuenta', cuenta:ctaSel}, ...(tg ? {tipoGasto:tg} : {}), monto: usd ? Math.round(mu * tce) : m, beneficiario:b, concepto:co, fondoSugerido:$('#op-f').value}; });
   if (!r) return;
   const id = await siguienteOP();
   await put('ordenes', id, {...r, estado:'pendiente', fecha:hoyISO(), creadoPor:S.me, at:now()});
@@ -2507,7 +2538,20 @@ function ctResultados(){
     ${fila('(-) Intereses y gastos financieros', r => -r.fin)}${fila('(-) Impuesto a la renta', r => -r.imp)}
     ${fila('<b>Resultado neto</b>', r => r.neto, 'tot2')}
   </tbody></table></div>
+  ${gastosPorTipoHTML(ms, y)}
   <style>.t tr.tot td{border-top:2px solid var(--line2);font-weight:700}.t tr.tot2 td{border-top:2px solid var(--ink);font-weight:700;background:#faf9f7}</style>`.replace(/<tr class=""><td><span class="small muted">Margen bruto %<\/span><\/td>[\s\S]*?<\/tr>/, `<tr><td><span class="small muted">Margen bruto %</span></td>${R.map(r => `<td class="r small muted">${r.ingresos ? pct(r.margenBruto / r.ingresos, 0) : '–'}</td>`).join('')}<td class="r small muted">${T.ingresos ? pct(T.margenBruto / T.ingresos, 0) : '–'}</td></tr>`);
+}
+function gastosPorTipoHTML(ms, y){ // pagos de órdenes de pago con "tipo de gasto", por mes (monto pagado)
+  const ops = new Map((S.ordenes || []).filter(o => o.tipoGasto).map(o => [o.id, o]));
+  const P = (S.movimientos || []).filter(m => m.tipo === 'egreso' && !m.anulado && ops.has(m.opId) && String(m.fecha || '').startsWith(y));
+  const head = `<div class="pad" style="border-bottom:1px solid var(--line)"><h2>Gastos por tipo ${y}</h2><p class="small muted" style="margin:2px 0 0">Lo pagado con órdenes de pago según el "tipo de gasto" que se eligió (útiles, repuestos…). Monto pagado, con IVA si lo tuvo.</p></div>`;
+  if (!P.length) return `<div class="card" style="margin-top:14px">${head}<div class="pad small muted">Todavía no hay pagos con tipo de gasto en ${y}. Se elige al crear la orden de pago.</div></div>`;
+  const tipos = {}; P.forEach(m => { const o = ops.get(m.opId), t = String(o.tipoGasto).trim(), mes = mesDe(m.fecha); (tipos[t] = tipos[t] || {})[mes] = ((tipos[t] || {})[mes] || 0) + (+m.monto || 0); });
+  const T = Object.keys(tipos).sort((a,b) => a.localeCompare(b)); const tot = t => Object.values(tipos[t]).reduce((a,b) => a + b, 0);
+  const col = mes => T.reduce((a, t) => a + (tipos[t][mes] || 0), 0); const f = v => v ? fmtN(v) : '–';
+  return `<div class="card" style="margin-top:14px;overflow-x:auto">${head}<table class="t" style="min-width:${200 + ms.length * 95}px;font-size:13.5px"><thead><tr><th>Tipo de gasto</th>${ms.map(m => `<th class="r">${nombreMes(m)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
+    ${T.sort((a,b) => tot(b) - tot(a)).map(t => `<tr><td>${esc(t)}</td>${ms.map(m => `<td class="r num">${f(tipos[t][m])}</td>`).join('')}<td class="r num"><b>${fmtN(tot(t))}</b></td></tr>`).join('')}
+    <tr class="tot"><td>Total</td>${ms.map(m => `<td class="r num">${f(col(m))}</td>`).join('')}<td class="r num">${fmtN(T.reduce((a,t) => a + tot(t), 0))}</td></tr></tbody></table></div>`;
 }
 function balanceA(A, hasta){
   const s = saldos(A, null, hasta); const res = resultadoPeriodo(A, null, hasta).neto;
@@ -2933,11 +2977,11 @@ async function liquidarIVA(mes){
 }
 function ctPlan(){
   const P = planCuentas();
-  return `<div class="card"><div class="pad row" style="justify-content:space-between;border-bottom:1px solid var(--line)"><div><h2>Plan de cuentas</h2><p class="small muted" style="margin:2px 0 0">Plan simplificado para que el contador lo ajuste. Las cuentas base no se borran (sí se pueden renombrar).</p></div>${S.canAdmin ? `<button class="btn pri sm" onclick="editarCta()">+ Cuenta</button>` : ''}</div>
+  return `<div class="card"><div class="pad row" style="justify-content:space-between;border-bottom:1px solid var(--line)"><div><h2>Plan de cuentas</h2><p class="small muted" style="margin:2px 0 0">Plan simplificado para que el contador lo ajuste. Las cuentas base no se borran (sí se pueden renombrar).</p></div>${S.canAdmin ? `<button class="btn pri sm" onclick="editarCta(null,'6.1')">+ Cuenta</button>` : ''}</div>
   <table class="t" style="font-size:13.5px"><tbody>${P.map(c => `<tr><td style="padding-left:${(c.codigo.split('.').length - 1) * 18 + 12}px">${esImputable(c.codigo) ? '' : '<b>'}${c.codigo} ${esc(c.nombre)}${esImputable(c.codigo) ? '' : '</b>'}</td><td class="small muted">${esImputable(c.codigo) ? claseCta(c.codigo) : ''}</td><td class="r">${S.canAdmin && esImputable(c.codigo) ? `<button class="btn sm ghost" onclick="editarCta('${c.codigo}')">Editar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
-async function editarCta(cod){
-  const c = cod ? planCuentas().find(x => x.codigo === cod) : {};
+async function editarCta(cod, sugerir){
+  const c = cod ? planCuentas().find(x => x.codigo === cod) : (sugerir ? {codigo: siguienteCodigo(sugerir)} : {});
   const r = await dialog(cod ? 'Editar cuenta' : 'Nueva cuenta', `<div class="grid2"><label class="f">Código *<span class="h">Formato x.x.xx, ej. 6.1.10</span><input class="in" id="pc-c" value="${esc(c.codigo || '')}" ${cod ? 'disabled' : ''}></label><label class="f">Nombre *<input class="in" id="pc-n" value="${esc(c.nombre || '')}"></label></div>
     <p class="small muted">El primer número define el tipo: 1 activo, 2 pasivo, 3 patrimonio, 4 ingreso, 5 costo, 6.1 gasto operativo, 6.2 depreciación, 6.3 financiero, 6.4 impuesto a la renta.</p>
     ${cod && !c.base ? `<label class="row small"><input type="checkbox" id="pc-i"> Desactivar esta cuenta</label>` : ''}`, 'Guardar', () => {
@@ -2946,7 +2990,9 @@ async function editarCta(cod){
       if (!cod && planCuentas().some(x => x.codigo === k)) { toast('Ese código ya existe'); return false; }
       if (!n) { toast('Poné un nombre'); return false; }
       return {codigo:k, nombre:n, inactiva: $('#pc-i') ? $('#pc-i').checked : false}; });
-  if (r) await put('plan', r.codigo, {...r, actualizado:now()});
+  if (!r) return null;
+  try { await put('plan', r.codigo, {...r, actualizado:now()}); } catch(e) { return null; }
+  return r;
 }
 
 /* ===== menú "Más" para celular ===== */
@@ -5013,7 +5059,7 @@ async function respaldoExcel(){
   hoja('Clientes', (S.clientes || []).map(c => ({Nombre:c.nombre, Empresa:c.empresa, RazonSocial:c.razonSocial, Documento:c.documento, Telefono:c.telefono, Email:c.email})));
   hoja('Movimientos de caja', (S.movimientos || []).map(m => ({Fecha:m.fecha, Tipo:m.tipo, Categoria:m.categoria || '', Recibo:m.numeroRecibo || '', Presupuesto:((S.presupuestos.find(p => p.id === m.presupuestoId) || {}).numero) || '', OP:m.opId || '', Cuenta:((S.fondos || []).find(f => f.id === m.fondoId) || {}).nombre || '', Monto:+m.monto, Concepto:m.concepto || '', Anulado:m.anulado ? 'sí' : ''})));
   hoja('Compras', (S.compras || []).map(c => ({Fecha:c.fecha, Proveedor:provNombre(c.proveedorId), Factura:c.numeroFactura, Condicion:c.condicion, Moneda:c.moneda || 'PYG', TC:c.tc || '', Total:+c.total, Anulada:c.anulada ? 'sí' : ''})));
-  hoja('Ordenes de pago', (S.ordenes || []).map(o => ({OP:o.id, Fecha:o.fecha, Beneficiario:o.beneficiario, Concepto:o.concepto, Monto:+o.monto, Estado:o.estado})));
+  hoja('Ordenes de pago', (S.ordenes || []).map(o => ({OP:o.id, Fecha:o.fecha, Beneficiario:o.beneficiario, Concepto:o.concepto, Cuenta:(o.destino && o.destino.cuenta) || '', 'Tipo de gasto':o.tipoGasto || '', Monto:+o.monto, Estado:o.estado})));
   hoja('Ordenes de trabajo', (S.ots || []).map(o => ({OT:o.id, Presupuesto:o.presNum || 'stock', Cliente:o.cliente, Producto:`${o.codigo || ''} ${o.descripcion || ''}`.trim(), Cantidad:o.cantidad, Estado:(OTE[o.estado] || {}).n || o.estado, Prometida:o.fechaPrometida, Entregada:o.fechaEntrega || '', CostoReal:o.cierre ? Math.round(o.cierre.total) : '', MargenReal:o.cierre ? o.cierre.margenReal : ''})));
   const {st} = motorStock(); hoja('Stock', Object.entries(st).map(([k, v]) => ({Item:itemInfo(k).nombre, Unidad:itemInfo(k).unidad, Cantidad:Math.round(v.cant * 100) / 100, CostoPromedio:Math.round(v.avg), Valor:Math.round(v.valor)})));
   const iv = d => ({Gravado10:d.g10, IVA10:d.i10, Gravado5:d.g5, IVA5:d.i5, Exento:d.ex, Total:d.total});
