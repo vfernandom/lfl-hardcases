@@ -1,6 +1,6 @@
 """Arma los archivos que se publican en el hosting (lflhardcase.com.py).
 
-dist/site/     -> public_html/          (web de LFL: index.html, logo.png y fotos/)
+dist/site/     -> public_html/          (web de LFL: index.html, logo.png, fotos/ y brochure PDF)
 dist/site/configurador/ -> public_html/configurador/  (configurador de pedidos para clientes)
 dist/gestion/  -> public_html/gestion/  (sistema.html renombrado a "LFL Gestión")
 
@@ -16,7 +16,7 @@ DIST = ROOT / "dist"
 SITE = DIST / "site"
 GESTION = DIST / "gestion"
 
-SITE_FILES = ["index.html", "privacidad.html"] + sorted(p.name for p in ROOT.glob("0[1-9]_*.png"))
+SITE_FILES = ["index.html", "privacidad.html", "LFL-Hard-Case-Brochure-Empresas.pdf"] + sorted(p.name for p in ROOT.glob("0[1-9]_*.png"))
 GESTION_EXTRA = ["plantilla_catalogo_LFL.xlsx"]
 CONFIGURADOR = ROOT / "configurador"
 

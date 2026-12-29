@@ -15,6 +15,7 @@ on:
     paths:
       - "index.html"
       - "privacidad.html"
+      - "LFL-Hard-Case-Brochure-Empresas.pdf"
       - "configurador/**"
       - "logo.png"
       - "fotos/**"
